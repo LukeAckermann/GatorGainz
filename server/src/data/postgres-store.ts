@@ -120,10 +120,13 @@ export function createPostgresStore(pool: Pool): FitnessStore {
       return rows;
     },
     async getWorkouts() {
+      // Demo profiles have no login; registered accounts' workouts stay private.
       const { rows } = await pool.query<Workout>(`
         SELECT id, user_id AS "userId", name, category,
                duration_minutes AS "durationMinutes", to_char(completed_at, 'YYYY-MM-DD') AS "completedAt"
-        FROM workouts ORDER BY completed_at DESC, id
+        FROM workouts
+        WHERE user_id IN (SELECT id FROM users WHERE password_hash IS NULL)
+        ORDER BY completed_at DESC, id
       `);
       return rows;
     },
