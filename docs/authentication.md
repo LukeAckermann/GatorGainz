@@ -150,7 +150,7 @@ Verified locally against PostgreSQL 17.11 for this change:
 
 ## Deliberate limits
 
-This implements account registration, password login, session restoration, and logout. Email verification, password reset/recovery, password changes, MFA, remote session management, and database-backed workout persistence require separate features. Registration's HTTP 409 response lets a caller determine that an email is registered; login uses a generic invalid-credentials response.
+See the [account management guide](account-management.md) for signed-in name, email, and password changes. Email verification, password reset/recovery, MFA, and a session-management screen require separate features. Registration's HTTP 409 response lets a caller determine that an email is registered; login uses a generic invalid-credentials response.
 
 The old unscoped browser workout records are not imported into new accounts. They remain on the device, while newly registered accounts use separate keys based on their database IDs. Logout revokes the current browser session; other device sessions stay valid until they expire or are separately revoked.
 

@@ -26,10 +26,7 @@ export function createApp(store: FitnessStore, options: AuthOptions = {}) {
     createWorkoutRouter(store, { authStore: options.authStore, authOrigin: options.authOrigin }),
   );
   // Private account data. Kept apart from the public preview endpoints above and below.
-  app.use(
-    '/api/me',
-    createMeRouter(store, { authStore: options.authStore, authOrigin: options.authOrigin }),
-  );
+  app.use('/api/me', createMeRouter(store, options));
   app.get('/api/goals', async (_request, response) => response.json(await store.getGoals()));
   app.get('/api/rankings', async (_request, response) => response.json(await store.getRankings()));
 

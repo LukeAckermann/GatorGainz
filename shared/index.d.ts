@@ -16,6 +16,17 @@ export interface AuthResponse {
   user: AuthUser;
 }
 
+/** PATCH /api/me/account. A submitted email always requires the current password. */
+export type UpdateAccountRequest =
+  | { fullName: string; email?: never; currentPassword?: never }
+  | { fullName?: string; email: string; currentPassword: string };
+
+/** POST /api/me/account/password. Successful responses rotate the HttpOnly session cookie. */
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface RegisterRequest {
   fullName: string;
   email: string;

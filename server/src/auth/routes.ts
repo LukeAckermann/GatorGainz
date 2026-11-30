@@ -1,15 +1,27 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Router, type CookieOptions, type Request, type RequestHandler } from 'express';
+import {
+  Router,
+  type CookieOptions,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { AuthResponse } from '@gatorgainz/types';
 import { hashPassword, isValidNewPassword, PASSWORD_MAX_BYTES, verifyPassword } from './passwords';
-import { EmailAlreadyRegisteredError, type AuthStore, type NewSession } from './store';
+import {
+  EmailAlreadyRegisteredError,
+  InvalidCredentialsError,
+  type AuthStore,
+  type NewSession,
+} from './store';
+import { normalizedEmail, normalizedName, objectBody } from './validation';
 
 export interface AuthOptions {
   authStore?: AuthStore;
   secureCookies?: boolean;
   authOrigin?: string;
-  authRateLimits?: { loginMax?: number; registerMax?: number };
+  authRateLimits?: { loginMax?: number; registerMax?: number; sensitiveMax?: number };
 }
 
 export const SESSION_COOKIE_NAME = 'gatorgainz_session';
@@ -36,7 +48,7 @@ export function presentedTokenHash(request: Request): string | undefined {
   return token ? hashSessionToken(token) : undefined;
 }
 
-function newSession(): { token: string; record: NewSession } {
+export function newSession(): { token: string; record: NewSession } {
   const token = randomBytes(32).toString('base64url');
   return {
     token,
@@ -47,20 +59,41 @@ function newSession(): { token: string; record: NewSession } {
   };
 }
 
-function objectBody(body: unknown): Record<string, unknown> | null {
-  return typeof body === 'object' && body !== null && !Array.isArray(body)
-    ? (body as Record<string, unknown>)
-    : null;
+export function sessionCookieOptions(secureCookies?: boolean): CookieOptions {
+  return {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: secureCookies ?? process.env.NODE_ENV === 'production',
+    path: '/',
+  };
 }
 
-function normalizedEmail(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const email = value.trim().toLowerCase();
-  return email.length <= 254 &&
-    !/[\u0000-\u001f\u007f]/.test(email) &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    ? email
-    : null;
+export function writeSessionCookie(
+  response: Response,
+  session: ReturnType<typeof newSession>,
+  secureCookies?: boolean,
+) {
+  response.cookie(SESSION_COOKIE_NAME, session.token, {
+    ...sessionCookieOptions(secureCookies),
+    expires: session.record.expiresAt,
+    maxAge: SESSION_TTL_MS,
+  });
+}
+
+export function createCredentialLimiter(
+  limit: number,
+  error: string,
+  keyGenerator?: (request: Request, response: Response) => string,
+) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit,
+    skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error },
+    ...(keyGenerator ? { keyGenerator } : {}),
+  });
 }
 
 function canonicalOrigin(value: string): string {
@@ -113,12 +146,7 @@ export const requireJson: RequestHandler = (request, response, next) => {
 
 export function createAuthRouter(options: AuthOptions = {}) {
   const router = Router();
-  const cookieOptions: CookieOptions = {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: options.secureCookies ?? process.env.NODE_ENV === 'production',
-    path: '/',
-  };
+  const cookieOptions = sessionCookieOptions(options.secureCookies);
 
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
@@ -143,28 +171,17 @@ export function createAuthRouter(options: AuthOptions = {}) {
     legacyHeaders: false,
     message: { error: 'Too many registration attempts. Try again later.' },
   });
-  const loginLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: options.authRateLimits?.loginMax ?? 10,
-    skipSuccessfulRequests: true,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    message: { error: 'Too many login attempts. Try again later.' },
-  });
+  const loginLimiter = createCredentialLimiter(
+    options.authRateLimits?.loginMax ?? 10,
+    'Too many login attempts. Try again later.',
+  );
 
   router.post('/register', requireJson, registerLimiter, async (request, response) => {
     const body = objectBody(request.body);
-    const fullName = typeof body?.fullName === 'string' ? body.fullName.trim() : '';
+    const fullName = normalizedName(body?.fullName);
     const email = normalizedEmail(body?.email);
     const password = body?.password;
-    if (
-      !fullName ||
-      Array.from(fullName).length > 80 ||
-      /[\u0000-\u001f\u007f]/.test(fullName) ||
-      !email ||
-      typeof password !== 'string' ||
-      !isValidNewPassword(password)
-    ) {
+    if (!fullName || !email || typeof password !== 'string' || !isValidNewPassword(password)) {
       response.status(400).json({
         error:
           'Enter a name of 1–80 characters, a valid email, and a password of at least 15 characters and at most 72 UTF-8 bytes.',
@@ -179,11 +196,7 @@ export function createAuthRouter(options: AuthOptions = {}) {
         session.record,
         presentedTokenHash(request),
       );
-      response.cookie(SESSION_COOKIE_NAME, session.token, {
-        ...cookieOptions,
-        expires: session.record.expiresAt,
-        maxAge: SESSION_TTL_MS,
-      });
+      writeSessionCookie(response, session, options.secureCookies);
       response.status(201).json({ user } satisfies AuthResponse);
     } catch (error) {
       if (error instanceof EmailAlreadyRegisteredError) {
@@ -213,12 +226,17 @@ export function createAuthRouter(options: AuthOptions = {}) {
       return;
     }
     const session = newSession();
-    await store.createSession(account.id, session.record, presentedTokenHash(request));
-    response.cookie(SESSION_COOKIE_NAME, session.token, {
-      ...cookieOptions,
-      expires: session.record.expiresAt,
-      maxAge: SESSION_TTL_MS,
-    });
+    try {
+      await store.createSession(account.id, session.record, presentedTokenHash(request), {
+        email,
+        passwordHash: account.passwordHash,
+      });
+    } catch (error) {
+      if (!(error instanceof InvalidCredentialsError)) throw error;
+      response.status(401).json({ error: 'Email or password is incorrect.' });
+      return;
+    }
+    writeSessionCookie(response, session, options.secureCookies);
     const { passwordHash: _passwordHash, ...user } = account;
     response.json({ user } satisfies AuthResponse);
   });

@@ -1,4 +1,4 @@
-import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@gatorgainz/types";
+import type { AuthResponse, AuthUser, ChangePasswordRequest, LoginRequest, RegisterRequest, UpdateAccountRequest } from "@gatorgainz/types";
 
 export class AuthApiError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -64,6 +64,37 @@ export async function logoutAccount(): Promise<void> {
   const response = await authRequest("logout");
   if (!response.ok) throw new AuthApiError(response.status, messageForStatus(response.status));
 }
+
+async function accountRequest(
+  method: "GET" | "PATCH" | "POST",
+  signal: AbortSignal,
+  body?: UpdateAccountRequest | ChangePasswordRequest,
+): Promise<AuthUser> {
+  let response: Response;
+  try {
+    response = await fetch(method === "POST" ? "/api/me/account/password" : "/api/me/account", {
+      method,
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: body ? { "Content-Type": "application/json", "X-GatorGainz-Request": "1" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch {
+    throw new AuthApiError(0, "Unable to reach GatorGainz. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new AuthApiError(response.status, typeof data?.error === "string" ? data.error : messageForStatus(response.status));
+  }
+  return readUser(response);
+}
+
+export const getAccount = (signal: AbortSignal) => accountRequest("GET", signal);
+export const updateAccount = (input: UpdateAccountRequest, signal: AbortSignal) =>
+  accountRequest("PATCH", signal, input);
+export const changePassword = (input: ChangePasswordRequest, signal: AbortSignal) =>
+  accountRequest("POST", signal, input);
 
 export function getAuthErrorMessage(error: unknown): string {
   return error instanceof AuthApiError ? error.message : "We could not complete your request. Please try again.";
