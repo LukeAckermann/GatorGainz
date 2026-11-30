@@ -1,0 +1,171 @@
+.workout-goals {
+  --goal-focus: #4267c7;
+  --goal-error: #a92c0e;
+  --goal-success: #1f6b45;
+  margin-bottom: 16px;
+  padding: 16px;
+}
+
+.app-shell[data-theme='dark'] .workout-goals {
+  --goal-focus: #a9bcff;
+  --goal-error: #ffb08f;
+  --goal-success: #79deb3;
+  color-scheme: dark;
+}
+
+.goal-heading {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.goal-heading h2 {
+  margin: 0;
+}
+
+.goal-help,
+.goal-dates,
+.goal-list-message {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.goal-help,
+.goal-dates {
+  margin: 4px 0 0;
+}
+
+.goal-notice,
+.goal-list-message {
+  margin: 12px 0 0;
+}
+
+.goal-notice {
+  color: var(--goal-success);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.goal-editor {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.goal-editor h3,
+.goal-row h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.goal-editor > p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.goal-editor fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.goal-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin-top: 10px;
+}
+
+.goal-field {
+  min-width: 0;
+}
+
+.goal-field label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.goal-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 16px;
+}
+
+.goal-field input[aria-invalid='true'] {
+  border-color: var(--goal-error);
+}
+
+.workout-goals :is(button, input):focus-visible {
+  outline: 2px solid var(--goal-focus);
+  outline-offset: 2px;
+}
+
+.workout-goals button {
+  min-height: 44px;
+}
+
+.workout-goals button:disabled {
+  opacity: 0.55;
+  transform: none;
+  cursor: default;
+}
+
+.goal-error {
+  margin: 4px 0 0;
+  color: var(--goal-error);
+  font-size: 12px;
+}
+
+.goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-editor .goal-actions {
+  margin-top: 12px;
+}
+
+.goal-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.goal-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.goal-progress {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.goal-row button {
+  padding-inline: 12px;
+}
+
+@media (max-width: 560px) {
+  .goal-fields,
+  .goal-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -10,6 +10,7 @@ import { createRequestVerifier, requireJson } from '../auth/routes';
 import { createRequireUser } from '../auth/require-user';
 import { buildUpdate } from '../scoring/service';
 import type { FitnessStore } from '../types';
+import { createGoalRouter } from './goal-routes';
 import { encodeCursor, parseHistoryQuery } from './history-query';
 
 export interface MeRouteOptions {
@@ -40,6 +41,10 @@ export function createMeRouter(store: FitnessStore, options: MeRouteOptions = {}
   }
   router.use(createRequireUser(options.authStore));
   const owner = (locals: Record<string, unknown>) => (locals.user as AuthUser).id;
+
+  if (store.personalGoals) {
+    router.use('/goals', createGoalRouter(store.personalGoals, owner));
+  }
 
   router.get('/workouts', async (request, response) => {
     const parsed = parseHistoryQuery(request.query as Record<string, unknown>);
