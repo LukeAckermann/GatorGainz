@@ -5,25 +5,20 @@ import type {
   ScoredWorkoutResponse,
   WorkoutHistoryResponse,
 } from '@gatorgainz/types';
-import type { AuthStore } from '../auth/store';
-import { createRequestVerifier, requireJson } from '../auth/routes';
+import { createRequestVerifier, requireJson, type AuthOptions } from '../auth/routes';
 import { createRequireUser } from '../auth/require-user';
 import { getLevelProgress } from '../scoring/leveling';
 import { buildUpdate } from '../scoring/service';
 import type { FitnessStore } from '../types';
+import { createAccountRouter } from './account-routes';
 import { createGoalRouter } from './goal-routes';
 import { encodeCursor, parseHistoryQuery } from './history-query';
-
-export interface MeRouteOptions {
-  authStore?: AuthStore;
-  authOrigin?: string;
-}
 
 /**
  * Private, session-owned routes under /api/me. None of them accept a user ID: the owner is
  * always the signed-in account. Separate from the public preview routes (/api/workouts, etc.).
  */
-export function createMeRouter(store: FitnessStore, options: MeRouteOptions = {}) {
+export function createMeRouter(store: FitnessStore, options: AuthOptions = {}) {
   const router = Router();
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
@@ -41,6 +36,7 @@ export function createMeRouter(store: FitnessStore, options: MeRouteOptions = {}
     return router;
   }
   router.use(createRequireUser(options.authStore));
+  router.use('/account', createAccountRouter(options.authStore.account, options));
   const owner = (locals: Record<string, unknown>) => (locals.user as AuthUser).id;
 
   if (store.personalGoals) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import type { AuthUser, ExerciseDefinition as Workout, LevelProgress, PointsResponse } from "@gatorgainz/types";
 import { EXERCISE_CATALOG as workouts } from "@gatorgainz/types/exercise-catalog";
 import { getAuthErrorMessage, getCurrentUser, loginAccount, logoutAccount, registerAccount } from "./auth-api";
+import { AccountSettings } from "./account-settings";
 import { getPoints } from "./points-api";
 import { saveWorkout, WorkoutApiError, type WorkoutSubmission } from "./workout-api";
 import { WorkoutGoals } from "./workout-goals";
@@ -1098,8 +1099,9 @@ function ProfileLevel({ progression, xpError, onRetry }: { progression: LevelPro
   );
 }
 
-function Profile({ points, progression, xpError, onRetryXp, completed, theme, setTheme, user, onLogout, isLoggingOut, logoutError }: { points: number | null; progression: LevelProgress | null; xpError: boolean; onRetryXp: () => void; completed: number; theme: Theme; setTheme: (theme: Theme) => void; user: UserAccount; onLogout: () => void; isLoggingOut: boolean; logoutError: string }) {
+function Profile({ points, progression, xpError, onRetryXp, completed, theme, setTheme, user, onLogout, isLoggingOut, logoutError, onAccountUpdated, onSessionExpired }: { points: number | null; progression: LevelProgress | null; xpError: boolean; onRetryXp: () => void; completed: number; theme: Theme; setTheme: (theme: Theme) => void; user: UserAccount; onLogout: () => void; isLoggingOut: boolean; logoutError: string; onAccountUpdated: (user: UserAccount) => void; onSessionExpired: () => void }) {
   const [showSettings, setShowSettings] = useState(false);
+  const [accountSaving, setAccountSaving] = useState(false);
   return (
     <div className="page">
       <div className="welcome-row">
@@ -1125,7 +1127,7 @@ function Profile({ points, progression, xpError, onRetryXp, completed, theme, se
               {theme === "dark" && <Icon name="check" size={16} />}
             </Button>
           </div>
-          <Button className="secondary-button logout-button" onClick={onLogout} disabled={isLoggingOut}><Icon name="logout" size={17} /> {isLoggingOut ? "Logging out..." : "Log out of GatorGainz"}</Button>
+          <Button className="secondary-button logout-button" onClick={onLogout} disabled={isLoggingOut || accountSaving}><Icon name="logout" size={17} /> {isLoggingOut ? "Logging out..." : "Log out of GatorGainz"}</Button>
           {logoutError && <div className="auth-message" role="alert">{logoutError}</div>}
         </Card>
       )}
@@ -1138,6 +1140,8 @@ function Profile({ points, progression, xpError, onRetryXp, completed, theme, se
         </div>
         <ProfileLevel progression={progression} xpError={xpError} onRetry={onRetryXp} />
       </Card>
+      <AccountSettings user={user} onUpdated={onAccountUpdated} onSessionExpired={onSessionExpired}
+        onSaving={setAccountSaving} locked={isLoggingOut} />
       <div className="stats-grid profile-stats">
         <StatCard icon="check" label="Workouts completed" value={completed.toString()} detail="Since January 2025" color="green" />
         <StatCard icon="bolt" label="Total XP" value={formatXp(points)} detail="From saved workouts" color="yellow" />
@@ -1169,7 +1173,7 @@ function Profile({ points, progression, xpError, onRetryXp, completed, theme, se
   );
 }
 
-function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExpired }: { currentUser: UserAccount; theme: Theme; setTheme: (theme: Theme) => void; onLogout: () => Promise<void>; onSessionExpired: () => void }) {
+function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExpired, onAccountUpdated }: { currentUser: UserAccount; theme: Theme; setTheme: (theme: Theme) => void; onLogout: () => Promise<void>; onSessionExpired: () => void; onAccountUpdated: (user: UserAccount) => void }) {
   const [tab, setTab] = useState<Tab>("home");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -1260,7 +1264,7 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
         {tab === "home" && <Dashboard goLog={() => setTab("log")} points={points} completed={completed} latestSession={completedSessions[0]} user={currentUser} />}
         {tab === "log" && <WorkoutLogger userId={currentUser.id} onComplete={completeSession} onSessionExpired={onSessionExpired} />}
         {tab === "community" && <Community points={points} user={currentUser} />}
-        {tab === "profile" && <Profile points={points} progression={progression} xpError={xpError} onRetryXp={refreshXp} completed={completed} theme={theme} setTheme={setTheme} user={currentUser} onLogout={logout} isLoggingOut={isLoggingOut} logoutError={logoutError} />}
+        {tab === "profile" && <Profile points={points} progression={progression} xpError={xpError} onRetryXp={refreshXp} completed={completed} theme={theme} setTheme={setTheme} user={currentUser} onLogout={logout} isLoggingOut={isLoggingOut} logoutError={logoutError} onAccountUpdated={onAccountUpdated} onSessionExpired={onSessionExpired} />}
         {(levelUp !== null || sessionToastPoints !== null) && (
           <div className="session-toast" role="status"><Icon name="bolt" size={17} />
             {levelUp !== null ? `Level ${levelUp} reached!` : `Session XP +${sessionToastPoints?.toLocaleString()}`}
@@ -1334,13 +1338,16 @@ export default function App() {
     setCurrentUser(null);
   }
   const expireSession = useCallback(() => setCurrentUser(null), []);
+  const applyAccount = useCallback((saved: UserAccount) => {
+    setCurrentUser((current) => current?.id === saved.id ? saved : current);
+  }, []);
 
   return (
     <div className={`app-shell${currentUser ? "" : " auth-shell"}`} data-theme={theme}>
       {isCheckingSession || sessionError
         ? <SessionStatus error={sessionError} onRetry={() => setSessionAttempt((attempt) => attempt + 1)} />
         : currentUser
-          ? <AuthenticatedApp key={currentUser.id} currentUser={currentUser} theme={theme} setTheme={setTheme} onLogout={logout} onSessionExpired={expireSession} />
+          ? <AuthenticatedApp key={currentUser.id} currentUser={currentUser} theme={theme} setTheme={setTheme} onLogout={logout} onSessionExpired={expireSession} onAccountUpdated={applyAccount} />
           : <AuthScreen onAuthenticated={setCurrentUser} />}
     </div>
   );

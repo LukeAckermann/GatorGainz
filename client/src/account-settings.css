@@ -1,0 +1,113 @@
+.account-settings {
+  --account-error: #a92c0e;
+  --account-success: #1f6b45;
+  --account-focus: #4267c7;
+  margin-bottom: 16px;
+  padding: 16px;
+}
+
+.app-shell[data-theme='dark'] .account-settings {
+  --account-error: #ffb08f;
+  --account-success: #79deb3;
+  --account-focus: #a9bcff;
+}
+
+.account-settings h2,
+.account-edit-form h3 {
+  margin: 0;
+}
+
+.account-forms {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.account-edit-form {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.account-edit-form h3 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.account-edit-form fieldset {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.account-edit-form label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.account-edit-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.account-settings :is(input, button):focus-visible {
+  outline: 2px solid var(--account-focus);
+  outline-offset: 2px;
+}
+
+.account-settings button {
+  min-height: 44px;
+  justify-self: start;
+}
+
+.account-settings button:disabled {
+  opacity: 0.55;
+  cursor: default;
+  transform: none;
+}
+
+.account-help,
+.account-error,
+.account-success {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.account-help {
+  color: var(--muted);
+}
+.account-error {
+  color: var(--account-error);
+}
+.account-success {
+  color: var(--account-success);
+}
+
+.account-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+@media (max-width: 650px) {
+  .account-forms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

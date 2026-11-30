@@ -90,6 +90,10 @@ Account endpoints create and verify database accounts and sessions. Register/log
 
 Registration normalizes email addresses, rejects duplicate emails with 409, and hashes passwords with bcrypt. Incorrect login credentials return the same generic 401 response. Validation errors use 400 and rate limits use 429. Errors have the shape `{ error: string }`. See [the API contract](docs/authentication.md#api-contract) for limits and request verification.
 
+Signed-in users can update their name, email, and password under **Account → Account settings**.
+See the [account API and browser walkthrough](docs/account-management.md) for the contract and
+session behavior.
+
 The existing public fitness preview endpoints remain read-only:
 
 | Method | Endpoint        | Response                                                     |

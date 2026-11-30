@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { Pool } from 'pg';
 import request from 'supertest';
 import { createApp } from '../../src/app';
+import type { AuthOptions } from '../../src/auth/routes';
 import { createPostgresAuthStore } from '../../src/auth/store';
 import { createPostgresStore } from '../../src/data/postgres-store';
 import { initializeDatabase } from '../../src/database/setup';
@@ -13,7 +14,12 @@ export type App = ReturnType<typeof createApp>;
 
 /** A disposable schema with all migrations applied. Dropped in `close()`. */
 export async function createTestDatabase(
-  prefix: 'gg_history_test' | 'gg_scoring_test' | 'gg_preview_test' | 'gg_goals_test',
+  prefix:
+    | 'gg_history_test'
+    | 'gg_scoring_test'
+    | 'gg_preview_test'
+    | 'gg_goals_test'
+    | 'gg_account_test',
 ) {
   const schema = `${prefix}_${randomBytes(12).toString('hex')}`;
   if (!/^gg_[a-z]+_test_[a-f0-9]{24}$/.test(schema)) throw new Error('Unsafe test schema name.');
@@ -33,10 +39,14 @@ export async function createTestDatabase(
   await initializeDatabase(pool);
 
   /** A fresh API instance with its own connection pool, as after a server restart. */
-  const startApi = (apiPool = newPool()) =>
+  const startApi = (
+    apiPool = newPool(),
+    options: Pick<AuthOptions, 'secureCookies' | 'authRateLimits'> = {},
+  ) =>
     createApp(createPostgresStore(apiPool), {
+      secureCookies: options.secureCookies,
       authStore: createPostgresAuthStore(apiPool),
-      authRateLimits: { loginMax: 1000, registerMax: 1000 },
+      authRateLimits: { loginMax: 1000, registerMax: 1000, ...options.authRateLimits },
     });
 
   return {
@@ -58,26 +68,26 @@ export async function createTestDatabase(
   };
 }
 
-function sessionCookie(response: request.Response): string {
+export function sessionCookie(response: request.Response): string {
   const cookies = response.headers['set-cookie'] as unknown as string[] | undefined;
   const cookie = cookies?.find((value) => value.startsWith('gatorgainz_session='));
   if (!cookie) throw new Error(`No session cookie (status ${response.status}).`);
   return cookie.split(';')[0];
 }
 
-const password = 'correct horse battery staple';
+export const testPassword = 'correct horse battery staple';
 
 export async function register(app: App, name: string) {
   const email = `${name.toLowerCase()}-${randomBytes(4).toString('hex')}@example.test`;
   const response = await request(app)
     .post('/api/auth/register')
     .set('X-GatorGainz-Request', '1')
-    .send({ fullName: name, email, password });
+    .send({ fullName: name, email, password: testPassword });
   if (response.status !== 201) throw new Error(`Registration failed: ${response.status}`);
   return { id: response.body.user.id as string, email, cookie: sessionCookie(response) };
 }
 
-export async function login(app: App, email: string) {
+export async function login(app: App, email: string, password = testPassword) {
   const response = await request(app)
     .post('/api/auth/login')
     .set('X-GatorGainz-Request', '1')
