@@ -5,6 +5,7 @@ import request from 'supertest';
 import type { Goal, Ranking, UserSummary, Workout } from '@gatorgainz/types';
 import { createApp } from '../src/app';
 import { createPostgresStore } from '../src/data/postgres-store';
+import { demoWorkouts } from '../src/data/demo';
 import { initializeDatabase } from '../src/database/setup';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -79,6 +80,9 @@ describePostgres('PostgreSQL fitness API validation', () => {
     expect(response.status).toBe(200);
     const workouts = response.body as Workout[];
     expect(workouts).toHaveLength(6);
+    expect(workouts.map((workout) => workout.id)).toEqual(
+      demoWorkouts.map((workout) => workout.id),
+    );
     const users = (await request(app).get('/api/users')).body as UserSummary[];
     for (const workout of workouts) {
       expect(Object.keys(workout).sort()).toEqual([

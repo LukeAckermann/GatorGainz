@@ -64,12 +64,23 @@ describe('workout storage API (SCRUM-14)', () => {
     for (const workout of response.body) expect(workout.userId).toBe(me.user.id);
   });
 
-  it('saved workouts count toward rankings', async () => {
+  it('keeps saved workouts private while preserving the demo preview and rankings (SCRUM-81)', async () => {
     const { app, authStore } = setup();
-    const { user, cookie } = authStore.signIn('Krish');
-    await postWorkout(app, cookie, validWorkout);
+    const { cookie } = authStore.signIn('Krish');
+    const previewBefore = await request(app).get('/api/workouts');
+    const rankingsBefore = await request(app).get('/api/rankings');
+    const saved = await postWorkout(app, cookie, validWorkout);
+    expect(saved.status).toBe(201);
     const workouts = await request(app).get('/api/workouts');
-    expect(workouts.body.some((w: { userId: string }) => w.userId === user.id)).toBe(true);
+    expect(workouts.status).toBe(200);
+    expect(workouts.body).toEqual(previewBefore.body);
+    expect(workouts.body.map((w: { id: string }) => w.id)).not.toContain(saved.body.workout.id);
+    const mine = await request(app).get('/api/workouts/mine').set('Cookie', cookie);
+    expect(mine.status).toBe(200);
+    expect(mine.body).toEqual([saved.body.workout]);
+    const rankingsAfter = await request(app).get('/api/rankings');
+    expect(rankingsAfter.status).toBe(200);
+    expect(rankingsAfter.body).toEqual(rankingsBefore.body);
   });
 
   it('rejects requests without a session', async () => {

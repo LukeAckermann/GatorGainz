@@ -12,7 +12,9 @@ export const describePostgres = databaseUrl ? describe : describe.skip;
 export type App = ReturnType<typeof createApp>;
 
 /** A disposable schema with all migrations applied. Dropped in `close()`. */
-export async function createTestDatabase(prefix: 'gg_history_test' | 'gg_scoring_test') {
+export async function createTestDatabase(
+  prefix: 'gg_history_test' | 'gg_scoring_test' | 'gg_preview_test',
+) {
   const schema = `${prefix}_${randomBytes(12).toString('hex')}`;
   if (!/^gg_[a-z]+_test_[a-f0-9]{24}$/.test(schema)) throw new Error('Unsafe test schema name.');
   const adminPool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });

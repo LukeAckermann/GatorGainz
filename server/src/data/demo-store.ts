@@ -66,7 +66,7 @@ export function createDemoStore(): FitnessStore {
       return demoUsers;
     },
     async getWorkouts() {
-      return demoWorkouts;
+      return demoWorkouts.filter((workout) => demoUsers.some((user) => user.id === workout.userId));
     },
     async getUserWorkouts(userId) {
       return demoWorkouts.filter((workout) => workout.userId === userId).sort(newestFirst);
