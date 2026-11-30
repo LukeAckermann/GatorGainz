@@ -24,7 +24,7 @@ npm install
 
 Configure PostgreSQL using the next section, then run `npm run dev` and open **http://127.0.0.1:5173**. The root command starts the Figma-designed client in `client/` and the API at **http://127.0.0.1:3001/api/health**. Vite proxies `/api` requests to Express, so no client environment file is needed. Stop both processes with **Ctrl+C**.
 
-Choose **Create account** on the first screen. Use a name, email address, and password of at least 15 characters and at most 72 UTF-8 bytes. Registration signs you in, and your session survives a page reload. To sign out, open **Account → Settings → Log out of GatorGainz**. You can then log in using the registered email and password, including from another browser. To save a workout, add exercises on **Log a Workout**, enter the total duration in minutes, and choose **Submit session to Account**. Saving updates the progress shown under **Workout Goals**. Some statistics, community entries, and controls remain sample data or placeholders.
+Choose **Create account** on the first screen. Use a name, email address, and password of at least 15 characters and at most 72 UTF-8 bytes. Registration signs you in, and your session survives a page reload. To sign out, open **Account → Settings → Log out of GatorGainz**. You can then log in using the registered email and password, including from another browser. To save a workout, add exercises on **Log a Workout**, enter the total duration in minutes, and choose **Submit session to Account**. Saving updates the progress shown under **Workout Goals**. **Overview** and **Account** show your saved workouts, active minutes, XP, level, and goal progress from the server; see [the dashboard guide](docs/account-dashboard.md). Widgets that still show sample content (weekly chart, streaks, notifications, Community) are labelled on screen.
 
 The former standalone `figma-ui/` export has been consolidated into `client/`, replacing the original dashboard. There is one frontend, installed and checked through the root npm workspace commands; pnpm and the separate port 8443 preview are no longer needed. Prototype accounts formerly stored in localStorage are removed when the app opens and are not migrated into real accounts. Register a new server account; old shared workout storage is not assigned to it.
 
@@ -38,7 +38,7 @@ The former standalone `figma-ui/` export has been consolidated into `client/`, r
    DATABASE_URL=postgresql://gatorgainz:gatorgainz_local@127.0.0.1:5432/gatorgainz
    ```
 
-4. Run `npm run db:setup` to create the base schema and apply versioned migrations from `db/migrations/`. It does not insert demo profiles. Optionally run `npm run db:seed` to add synthetic sample profiles for the public preview API.
+4. Run `npm run db:setup` to create the base schema and apply versioned migrations from `db/migrations/`. It does not insert demo profiles. Optionally run `npm run db:seed` to add synthetic sample profiles for the public preview API, or `npm run db:fixture:dashboard` to create fixture accounts with known dashboard values (see [the dashboard guide](docs/account-dashboard.md)).
 5. Start or restart `npm run dev`. Open **http://127.0.0.1:3001/api/health** and confirm `dataSource` is `postgres`.
 
 Setup runs in a transaction and records migration checksums. It can be repeated without resetting accounts, passwords, or sessions. Later schema changes belong in a new migration. The local Docker credentials are development defaults. `docker compose stop` stops the database while preserving its volume.
@@ -55,6 +55,8 @@ See [the authentication implementation guide](docs/authentication.md) for the ex
 client/
   src/App.tsx                    Figma-designed screens, account flow, local workouts
   src/auth-api.ts                Typed registration, login, session, and logout requests
+  src/account-summary-api.ts     Typed, shape-checked dashboard/profile summary request
+  src/use-account-summary.ts     Summary loading, refresh, and error states
   src/index.css                  Tailwind import, branding, themes, and responsive styles
   src/assets/gator-gainz-mark.png GatorGainz logo
   vite.config.ts                 React, Tailwind CSS, and API proxy
@@ -66,6 +68,7 @@ server/
   src/me/                       Private /api/me routes and history query parsing
   src/database/setup.ts         Transactional migration runner
   scripts/setup-db.ts            Schema setup and optional sample-data seeding
+  scripts/seed-dashboard-fixture.ts Fixture accounts A, B, and empty for dashboard checks
   tests/                         Jest API and password tests
 shared/index.d.ts                Client/server API contracts
 db/                             PostgreSQL schema, versioned migrations, sample rows
@@ -106,14 +109,15 @@ The existing public fitness preview endpoints remain read-only:
 
 Signed-in users can save, score, and read their own workouts. These routes need PostgreSQL (they return 503 in demo mode) and the session cookie; `POST`, `PUT`, and `DELETE` also need the `X-GatorGainz-Request: 1` header. None of them accept a user ID: the owner always comes from the session.
 
-| Method | Endpoint               | Request → response                                                                                                             |
-| ------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| POST   | `/api/workouts`        | `{ name, category, durationMinutes, completedAt, submissionKey?, exercises? }` → 201 `{ workout, award, created }`             |
-| GET    | `/api/workouts/mine`   | Session cookie → 200, the signed-in user's workouts, newest first; 401 without a valid session                                 |
-| GET    | `/api/me/workouts`     | `?limit=&start=&end=&cursor=` → 200 `{ items, pagination }`, paginated private history; see [history](docs/workout-history.md) |
-| PUT    | `/api/me/workouts/:id` | Same body as POST without `submissionKey` → 200, re-scored; 404 if not yours                                                   |
-| DELETE | `/api/me/workouts/:id` | 204; removes the workout and its award; 404 if not yours                                                                       |
-| GET    | `/api/me/points`       | 200 `{ total, awardedWorkouts, breakdown, progression }`, saved workout XP and level; see [scoring](docs/workout-scoring.md)   |
+| Method | Endpoint               | Request → response                                                                                                                                   |
+| ------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/workouts`        | `{ name, category, durationMinutes, completedAt, submissionKey?, exercises? }` → 201 `{ workout, award, created }`                                   |
+| GET    | `/api/workouts/mine`   | Session cookie → 200, the signed-in user's workouts, newest first; 401 without a valid session                                                       |
+| GET    | `/api/me/workouts`     | `?limit=&start=&end=&cursor=` → 200 `{ items, pagination }`, paginated private history; see [history](docs/workout-history.md)                       |
+| PUT    | `/api/me/workouts/:id` | Same body as POST without `submissionKey` → 200, re-scored; 404 if not yours                                                                         |
+| DELETE | `/api/me/workouts/:id` | 204; removes the workout and its award; 404 if not yours                                                                                             |
+| GET    | `/api/me/points`       | 200 `{ total, awardedWorkouts, breakdown, progression }`, saved workout XP and level; see [scoring](docs/workout-scoring.md)                         |
+| GET    | `/api/me/summary`      | 200 `{ account, totals, progression, recentWorkouts, goals, generatedAt }` for the dashboard and profile; see [dashboard](docs/account-dashboard.md) |
 
 `name` is 1–120 characters, `category` is `strength`, `cardio`, or `mobility`, `durationMinutes` is a whole number from 1 to 1440, and `completedAt` is a real `YYYY-MM-DD` date that is not in the future. Any `userId` in the body is ignored. Saved workouts count toward goals and rankings immediately.
 

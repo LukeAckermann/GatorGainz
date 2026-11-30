@@ -159,10 +159,13 @@ export function WorkoutGoals({
   userId,
   onSessionExpired,
   refreshRevision,
+  onChanged,
 }: {
   userId: string;
   onSessionExpired: () => void;
   refreshRevision: number;
+  /** Called after a goal is created, updated, or deleted, so other views can refresh. */
+  onChanged?: () => void;
 }) {
   const [list, setList] = useState<GoalList>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -242,6 +245,7 @@ export function WorkoutGoals({
             : current,
         );
         setNotice('Goal deleted.');
+        onChanged?.();
       } else if (fields) {
         const saved = await saveGoal(fields, controller.signal, action.goal?.id);
         if (controller.signal.aborted) return;
@@ -258,6 +262,7 @@ export function WorkoutGoals({
           return { ...current, goals };
         });
         setNotice(action.goal ? 'Goal updated.' : 'Goal created.');
+        onChanged?.();
       }
       setAction(null);
     } catch (error) {

@@ -21,6 +21,7 @@
     "check:ci": "npm run typecheck && npm run test:ci && npm run build",
     "db:setup": "npm run db:setup --workspace server",
     "db:seed": "npm run db:setup --workspace server -- --seed",
+    "db:fixture:dashboard": "npm run db:fixture:dashboard --workspace server",
     "db:local:start": "node scripts/local-postgres.cjs start",
     "db:local:stop": "node scripts/local-postgres.cjs stop",
     "db:local:status": "node scripts/local-postgres.cjs status",

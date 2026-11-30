@@ -19,7 +19,8 @@ export async function createTestDatabase(
     | 'gg_scoring_test'
     | 'gg_preview_test'
     | 'gg_goals_test'
-    | 'gg_account_test',
+    | 'gg_account_test'
+    | 'gg_summary_test',
 ) {
   const schema = `${prefix}_${randomBytes(12).toString('hex')}`;
   if (!/^gg_[a-z]+_test_[a-f0-9]{24}$/.test(schema)) throw new Error('Unsafe test schema name.');
@@ -41,9 +42,10 @@ export async function createTestDatabase(
   /** A fresh API instance with its own connection pool, as after a server restart. */
   const startApi = (
     apiPool = newPool(),
-    options: Pick<AuthOptions, 'secureCookies' | 'authRateLimits'> = {},
+    options: Pick<AuthOptions, 'secureCookies' | 'authRateLimits'> & { now?: () => Date } = {},
   ) =>
     createApp(createPostgresStore(apiPool), {
+      now: options.now,
       secureCookies: options.secureCookies,
       authStore: createPostgresAuthStore(apiPool),
       authRateLimits: { loginMax: 1000, registerMax: 1000, ...options.authRateLimits },
