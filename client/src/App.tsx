@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { AuthUser, ExerciseDefinition as Workout } from "@gatorgainz/types";
 import { EXERCISE_CATALOG as workouts } from "@gatorgainz/types/exercise-catalog";
 import { getAuthErrorMessage, getCurrentUser, loginAccount, logoutAccount, registerAccount } from "./auth-api";
+import { saveWorkout, WorkoutApiError, type WorkoutSubmission } from "./workout-api";
+import { WorkoutGoals } from "./workout-goals";
 import gatorMark from "./assets/gator-gainz-mark.png";
 
 type Tab = "home" | "log" | "community" | "profile";
@@ -39,6 +41,7 @@ type SessionExercise = Workout & {
 };
 
 type CompletedSession = {
+  workoutId?: string;
   name: string;
   earned: number;
   exerciseCount: number;
@@ -224,7 +227,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserAccount) 
             {isSubmitting ? "Please wait..." : mode === "login" ? "Log in to GatorGainz" : "Create my account"} <Icon name="arrow" size={17} />
           </Button>
         </form>
-        <p className="auth-footnote">Your account is saved on the server. Workouts currently stay in this browser.</p>
+        <p className="auth-footnote">Submitted workouts are saved to your account. Unfinished sessions stay in this browser.</p>
       </Card>
       <div className="auth-stripe"><i /><i /></div>
     </main>
@@ -606,22 +609,61 @@ function MuscleExplorer({ selected, onSelectRegion }: { selected: Workout; onSel
 const sessionStorageKey = "gatorgainz-workout-session";
 const completedSessionsStorageKey = "gatorgainz-completed-sessions";
 const pinnedWorkoutsStorageKey = "gatorgainz-pinned-workouts";
+const workoutExerciseLimit = 50;
 
 function accountStorageKey(key: string, userId: string) {
   return `${key}:${userId}`;
 }
 
 function loadSessionDraft(userId: string) {
-  const fallback = { selectedName: workouts[1].name, sets: 4, reps: 8, minutes: 30, metricValue: 3, exercises: [] as SessionExercise[] };
+  const fallback = {
+    selectedName: workouts[1].name,
+    sets: 4,
+    reps: 8,
+    minutes: 30,
+    metricValue: 3,
+    exercises: [] as SessionExercise[],
+    duration: "",
+    submission: null as WorkoutSubmission | null,
+  };
   try {
     const saved = window.localStorage.getItem(accountStorageKey(sessionStorageKey, userId));
-    return saved ? { ...fallback, ...JSON.parse(saved) } : fallback;
+    return saved ? { ...fallback, ...JSON.parse(saved) as Partial<typeof fallback> } : fallback;
   } catch {
     return fallback;
   }
 }
 
-function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (session: CompletedSession) => void }) {
+function localWorkoutDate(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function prepareWorkoutSubmission(
+  session: SessionExercise[],
+  durationMinutes: number,
+  previous: WorkoutSubmission | null,
+): WorkoutSubmission {
+  const exercises = session.map(({ name, tracking, sets, reps, minutes, metricValue }) =>
+    tracking === "cardio" ? { name, minutes, metricValue } : { name, sets, reps },
+  );
+  // Reuse the exact saved request if a retry follows a lost acknowledgement or reload.
+  if (previous?.durationMinutes === durationMinutes &&
+      JSON.stringify(previous.exercises) === JSON.stringify(exercises)) {
+    return previous;
+  }
+  return {
+    name: `${session.length}-exercise training session`,
+    category: session.every((exercise) => exercise.tracking === "cardio") ? "cardio" : "strength",
+    durationMinutes,
+    completedAt: localWorkoutDate(new Date()),
+    submissionKey: crypto.randomUUID(),
+    exercises,
+  };
+}
+
+function WorkoutLogger({ userId, onComplete, onSessionExpired }: { userId: string; onComplete: (session: CompletedSession) => void; onSessionExpired: () => void }) {
   const draftKey = accountStorageKey(sessionStorageKey, userId);
   const pinsKey = accountStorageKey(pinnedWorkoutsStorageKey, userId);
   const muscleMapKey = accountStorageKey("gatorgainz-show-muscle-map", userId);
@@ -635,6 +677,14 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
   const [minutes, setMinutes] = useState(savedDraft.minutes);
   const [metricValue, setMetricValue] = useState(savedDraft.metricValue);
   const [sessionExercises, setSessionExercises] = useState<SessionExercise[]>(savedDraft.exercises);
+  const [duration, setDuration] = useState(savedDraft.duration);
+  const [submission, setSubmission] = useState(savedDraft.submission);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [durationError, setDurationError] = useState("");
+  const [goalsRevision, setGoalsRevision] = useState(0);
+  const pendingSave = useRef<AbortController>(null);
+  const durationInput = useRef<HTMLInputElement>(null);
   const [showMuscleMap, setShowMuscleMap] = useState(() => {
     const saved = window.localStorage.getItem(muscleMapKey);
     return saved !== "false";
@@ -661,7 +711,7 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
     : Math.round(selected.points * sets * (reps / 8));
   const sessionPoints = sessionExercises.reduce((total, exercise) => total + exercise.earned, 0);
 
-  useEffect(() => {
+  const writeDraft = useCallback((attempt: WorkoutSubmission | null) => {
     window.localStorage.setItem(draftKey, JSON.stringify({
       selectedName: selected.name,
       sets,
@@ -669,8 +719,13 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
       minutes,
       metricValue,
       exercises: sessionExercises,
+      duration,
+      submission: attempt,
     }));
-  }, [draftKey, selected, sets, reps, minutes, metricValue, sessionExercises]);
+  }, [draftKey, selected.name, sets, reps, minutes, metricValue, sessionExercises, duration]);
+
+  useEffect(() => writeDraft(submission), [writeDraft, submission]);
+  useEffect(() => () => pendingSave.current?.abort(), []);
 
   useEffect(() => {
     window.localStorage.setItem(pinsKey, JSON.stringify(pinnedWorkouts));
@@ -700,6 +755,7 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
   }
 
   function addExercise() {
+    if (sessionExercises.length >= workoutExerciseLimit) return;
     setComplete(true);
     setSessionExercises((current) => [...current, {
       ...selected,
@@ -722,16 +778,55 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
     setSessionExercises((current) => current.filter((item) => item.id !== exercise.id));
   }
 
-  function submitSession() {
-    if (sessionExercises.length === 0) return;
-    onComplete({
-      name: `${sessionExercises.length}-exercise training session`,
-      earned: sessionPoints,
-      exerciseCount: sessionExercises.length,
-      loggedAt: new Date(),
-    });
-    setSessionExercises([]);
-    window.localStorage.removeItem(draftKey);
+  async function submitSession() {
+    if (sessionExercises.length === 0 || pendingSave.current) return;
+    const durationMinutes = Number(duration);
+    setSaveError("");
+    if (sessionExercises.length > workoutExerciseLimit) {
+      setSaveError(`Remove exercises before saving. A workout can include up to ${workoutExerciseLimit} exercises.`);
+      return;
+    }
+    if (!/^\d+$/.test(duration) || durationMinutes < 1 || durationMinutes > 1440) {
+      setDurationError("Enter a whole number of minutes from 1 to 1440.");
+      durationInput.current?.focus();
+      return;
+    }
+    setDurationError("");
+    const attempt = prepareWorkoutSubmission(sessionExercises, durationMinutes, submission);
+    const controller = new AbortController();
+    pendingSave.current = controller;
+    setIsSubmitting(true);
+    try {
+      writeDraft(attempt);
+      setSubmission(attempt);
+      const saved = await saveWorkout(attempt, controller.signal);
+      if (controller.signal.aborted) return;
+      if (saved.workout.userId !== userId) {
+        onSessionExpired();
+        return;
+      }
+      onComplete({
+        workoutId: saved.workout.id,
+        name: saved.workout.name,
+        earned: saved.award?.points ?? 0,
+        exerciseCount: attempt.exercises.length,
+        loggedAt: new Date(),
+      });
+      setSessionExercises([]);
+      setDuration("");
+      setSubmission(null);
+      setGoalsRevision((revision) => revision + 1);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof WorkoutApiError && error.status === 401) onSessionExpired();
+      else {
+        const detail = error instanceof WorkoutApiError ? error.message : "Check your connection and try again.";
+        setSaveError(`Could not save your workout. ${detail}`);
+      }
+    } finally {
+      pendingSave.current = null;
+      if (!controller.signal.aborted) setIsSubmitting(false);
+    }
   }
 
   return (
@@ -740,6 +835,7 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
         <PageTitle subtitle="Choose an exercise, set your volume, and earn points.">Log a workout</PageTitle>
         <div className="points-guide"><Icon name="bolt" size={17} /> Harder movements earn more points</div>
       </div>
+      <WorkoutGoals userId={userId} onSessionExpired={onSessionExpired} refreshRevision={goalsRevision} />
       <div className="logger-layout">
         <Card className="exercise-browser">
           <div className="browser-top">
@@ -811,10 +907,12 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
             <div><Icon name="bolt" /><strong>{earned}</strong><span>points</span></div>
             <p>{isCardio ? `Based on ${minutes} min and ${metricValue.toLocaleString()} ${cardioMetric?.unit ?? ""}` : `Base ${selected.points} pts × ${sets} sets × volume`}</p>
           </div>
-          <Button className={`primary-button complete-button ${complete ? "success" : ""}`} disabled={complete} onClick={addExercise}>
+          <Button className={`primary-button complete-button ${complete ? "success" : ""}`} disabled={complete || isSubmitting || sessionExercises.length >= workoutExerciseLimit} onClick={addExercise}>
             <Icon name={complete ? "check" : "plus"} size={18} />{complete ? `Added to session · +${earned}` : "Add to session"}
           </Button>
-          <p className="builder-note">Your exercise and edits are saved automatically until you submit the full session.</p>
+          <p className="builder-note">{sessionExercises.length >= workoutExerciseLimit
+            ? `A workout can include up to ${workoutExerciseLimit} exercises.`
+            : "Your exercise and edits are saved automatically until you submit the full session."}</p>
           <div className="session-builder">
             <div className="session-builder-head">
               <div><Label>Current session</Label><strong>{sessionExercises.length} exercises</strong></div>
@@ -828,14 +926,27 @@ function WorkoutLogger({ userId, onComplete }: { userId: string; onComplete: (se
                       <strong>{exercise.name}</strong>
                       <span>{exercise.tracking === "cardio" ? `${exercise.minutes} min · ${exercise.metricValue.toLocaleString()} ${exercise.cardioMetric?.unit}` : `${exercise.sets} sets · ${exercise.reps} reps`} · {exercise.earned} pts</span>
                     </div>
-                    <Button label={`Edit ${exercise.name}`} onClick={() => editExercise(exercise)}>Edit</Button>
-                    <Button label={`Remove ${exercise.name}`} onClick={() => setSessionExercises((current) => current.filter((item) => item.id !== exercise.id))}>×</Button>
+                    <Button label={`Edit ${exercise.name}`} disabled={isSubmitting} onClick={() => editExercise(exercise)}>Edit</Button>
+                    <Button label={`Remove ${exercise.name}`} disabled={isSubmitting} onClick={() => setSessionExercises((current) => current.filter((item) => item.id !== exercise.id))}>×</Button>
                   </div>
                 ))}
               </div>
             ) : <p className="empty-session">Add exercises above to build your workout.</p>}
-            <Button className="submit-session-button" disabled={sessionExercises.length === 0} onClick={submitSession}>
-              <Icon name="check" size={17} /> Submit session to Account
+            {sessionExercises.length > 0 && (
+              <div className="session-duration">
+                <label htmlFor="session-duration">Workout duration (minutes)</label>
+                <input id="session-duration" ref={durationInput} type="number" min={1} max={1440} step={1} value={duration} disabled={isSubmitting}
+                  aria-invalid={durationError ? true : undefined} aria-describedby={durationError ? "session-duration-error" : undefined}
+                  onChange={(event) => {
+                    setDuration(event.target.value);
+                    setDurationError("");
+                  }} />
+                {durationError && <p id="session-duration-error" role="alert">{durationError}</p>}
+              </div>
+            )}
+            {saveError && <p className="session-save-error" role="alert">{saveError}</p>}
+            <Button className="submit-session-button" disabled={sessionExercises.length === 0 || isSubmitting} onClick={submitSession}>
+              <Icon name="check" size={17} /> {isSubmitting ? "Saving session…" : "Submit session to Account"}
             </Button>
           </div>
         </Card>
@@ -1033,7 +1144,7 @@ function Profile({ points, completed, theme, setTheme, user, onLogout, isLogging
   );
 }
 
-function AuthenticatedApp({ currentUser, theme, setTheme, onLogout }: { currentUser: UserAccount; theme: Theme; setTheme: (theme: Theme) => void; onLogout: () => Promise<void> }) {
+function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExpired }: { currentUser: UserAccount; theme: Theme; setTheme: (theme: Theme) => void; onLogout: () => Promise<void>; onSessionExpired: () => void }) {
   const [tab, setTab] = useState<Tab>("home");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -1061,7 +1172,11 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout }: { currentU
   }, [sessionToastPoints]);
 
   function completeSession(session: CompletedSession) {
-    setCompletedSessions((current) => [session, ...current]);
+    setCompletedSessions((current) =>
+      session.workoutId && current.some((item) => item.workoutId === session.workoutId)
+        ? current
+        : [session, ...current],
+    );
     setSessionToastPoints(session.earned);
   }
   async function logout() {
@@ -1083,7 +1198,7 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout }: { currentU
       <main className="main-area">
         <TopBar title={titles[tab]} points={points} />
         {tab === "home" && <Dashboard goLog={() => setTab("log")} points={points} completed={completed} latestSession={completedSessions[0]} user={currentUser} />}
-        {tab === "log" && <WorkoutLogger userId={currentUser.id} onComplete={completeSession} />}
+        {tab === "log" && <WorkoutLogger userId={currentUser.id} onComplete={completeSession} onSessionExpired={onSessionExpired} />}
         {tab === "community" && <Community points={points} user={currentUser} />}
         {tab === "profile" && <Profile points={points} completed={completed} theme={theme} setTheme={setTheme} user={currentUser} onLogout={logout} isLoggingOut={isLoggingOut} logoutError={logoutError} />}
         {sessionToastPoints !== null && <div className="session-toast"><Icon name="bolt" size={17} /> Session points: +{sessionToastPoints}</div>}
@@ -1154,13 +1269,14 @@ export default function App() {
     await logoutAccount();
     setCurrentUser(null);
   }
+  const expireSession = useCallback(() => setCurrentUser(null), []);
 
   return (
     <div className={`app-shell${currentUser ? "" : " auth-shell"}`} data-theme={theme}>
       {isCheckingSession || sessionError
         ? <SessionStatus error={sessionError} onRetry={() => setSessionAttempt((attempt) => attempt + 1)} />
         : currentUser
-          ? <AuthenticatedApp key={currentUser.id} currentUser={currentUser} theme={theme} setTheme={setTheme} onLogout={logout} />
+          ? <AuthenticatedApp key={currentUser.id} currentUser={currentUser} theme={theme} setTheme={setTheme} onLogout={logout} onSessionExpired={expireSession} />
           : <AuthScreen onAuthenticated={setCurrentUser} />}
     </div>
   );

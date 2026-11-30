@@ -18,6 +18,11 @@ import type { ScoredExercise, ScoringResult } from '../scoring/score';
 
 const workoutColumns = `id, user_id AS "userId", name, category,
   duration_minutes AS "durationMinutes", to_char(completed_at, 'YYYY-MM-DD') AS "completedAt"`;
+const goalColumns = `g.id, g.user_id AS "userId", g.title, g.target_workouts AS "targetWorkouts",
+  to_char(g.start_date, 'YYYY-MM-DD') AS "startDate",
+  to_char(g.target_date, 'YYYY-MM-DD') AS "targetDate",
+  (SELECT COUNT(*)::integer FROM workouts w WHERE w.user_id = g.user_id
+    AND w.completed_at BETWEEN g.start_date AND g.target_date) AS "completedWorkouts"`;
 // Microsecond UTC text keeps the cursor exact; a JS Date would drop the last three digits.
 const recordedAtColumn = `to_char(w.created_at AT TIME ZONE 'UTC',
   'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "recordedAt"`;
@@ -270,15 +275,80 @@ export function createPostgresStore(pool: Pool): FitnessStore {
     },
     async getGoals() {
       const { rows } = await pool.query<Goal>(`
-        SELECT g.id, g.user_id AS "userId", g.title, g.target_workouts AS "targetWorkouts",
-               to_char(g.start_date, 'YYYY-MM-DD') AS "startDate",
-               to_char(g.target_date, 'YYYY-MM-DD') AS "targetDate",
-               COUNT(w.id)::integer AS "completedWorkouts"
-        FROM goals g LEFT JOIN workouts w
-          ON w.user_id = g.user_id AND w.completed_at BETWEEN g.start_date AND g.target_date
-        GROUP BY g.id ORDER BY g.target_date, g.id
+        SELECT ${goalColumns} FROM goals g
+        WHERE g.user_id IN (SELECT id FROM users WHERE password_hash IS NULL)
+        ORDER BY g.target_date, g.id
       `);
       return rows;
+    },
+    personalGoals: {
+      async list(userId) {
+        const { rows } = await pool.query<Goal>(
+          `SELECT ${goalColumns} FROM goals g WHERE g.user_id = $1 ORDER BY g.target_date, g.id`,
+          [userId],
+        );
+        return rows;
+      },
+      async get(userId, goalId) {
+        const { rows } = await pool.query<Goal>(
+          `SELECT ${goalColumns} FROM goals g WHERE g.user_id = $1 AND g.id = $2`,
+          [userId, goalId],
+        );
+        return rows[0] ?? null;
+      },
+      async create(userId, { title, targetWorkouts, startDate, targetDate }) {
+        const { rows } = await pool.query<Goal>(
+          `WITH saved AS (
+             INSERT INTO goals (user_id, title, target_workouts, start_date, target_date)
+             VALUES ($1, $2, $3, $4, $5) RETURNING *
+           )
+           SELECT ${goalColumns} FROM saved g`,
+          [userId, title, targetWorkouts, startDate, targetDate],
+        );
+        return rows[0];
+      },
+      async update(userId, goalId, changes) {
+        const startDate = changes.startDate ?? null;
+        const targetDate = changes.targetDate ?? null;
+        return inTransaction(pool, async (client) => {
+          // Lock the owned row so concurrent patches validate against the latest stored dates.
+          const {
+            rows: [current],
+          } = await client.query<{ validRange: boolean }>(
+            `SELECT COALESCE($3::date, start_date) <= COALESCE($4::date, target_date) AS "validRange"
+             FROM goals WHERE user_id = $1 AND id = $2 FOR UPDATE`,
+            [userId, goalId, startDate, targetDate],
+          );
+          if (!current) return null;
+          if (!current.validRange) return 'invalid-date-range';
+
+          const { rows } = await client.query<Goal>(
+            `WITH saved AS (
+               UPDATE goals
+               SET start_date = COALESCE($3, start_date), target_date = COALESCE($4, target_date),
+                   title = COALESCE($5, title), target_workouts = COALESCE($6, target_workouts)
+               WHERE user_id = $1 AND id = $2 RETURNING *
+             )
+             SELECT ${goalColumns} FROM saved g`,
+            [
+              userId,
+              goalId,
+              startDate,
+              targetDate,
+              changes.title ?? null,
+              changes.targetWorkouts ?? null,
+            ],
+          );
+          return rows[0];
+        });
+      },
+      async delete(userId, goalId) {
+        const result = await pool.query('DELETE FROM goals WHERE user_id = $1 AND id = $2', [
+          userId,
+          goalId,
+        ]);
+        return result.rowCount === 1;
+      },
     },
     async getRankings() {
       const { rows } = await pool.query<Ranking>(`

@@ -139,14 +139,33 @@ export interface WorkoutHistoryResponse {
   };
 }
 
-export interface Goal {
-  id: string;
-  userId: string;
+/** JSON body for POST /api/me/goals. Dates are inclusive YYYY-MM-DD calendar dates. */
+export interface CreateGoalRequest {
+  /** Trimmed, 1 to 160 characters. */
   title: string;
+  /** Integer from 1 to 2147483647. */
   targetWorkouts: number;
-  completedWorkouts: number;
   startDate: string;
   targetDate: string;
+}
+
+/**
+ * JSON body for PATCH /api/me/goals/:goalId. Send at least one writable field.
+ * Omitted fields retain their values. The resulting startDate must be on or before targetDate.
+ */
+export type UpdateGoalRequest = Partial<CreateGoalRequest>;
+
+/**
+ * Response body for POST (201), GET by ID (200), and PATCH (200).
+ * GET /api/me/goals returns Goal[] (200), sorted by target date then ID by default.
+ * DELETE /api/me/goals/:goalId returns 204 with no body.
+ * Ownership comes from the session. Errors use { error: string }.
+ */
+export interface Goal extends CreateGoalRequest {
+  id: string;
+  userId: string;
+  /** Number of the owner's saved workouts in the inclusive date range. Read only. */
+  completedWorkouts: number;
 }
 
 export interface Ranking {

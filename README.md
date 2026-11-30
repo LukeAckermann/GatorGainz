@@ -1,6 +1,6 @@
 # GatorGainz
 
-GatorGainz combines the Figma-designed fitness interface with an Express REST API. Users register and sign in with accounts and sessions saved in PostgreSQL. The client includes workout logging, points, community views, and light/dark themes. Workout drafts, history, and pinned exercises currently stay in the browser, scoped to the signed-in account.
+GatorGainz combines the Figma-designed fitness interface with an Express REST API. Users register and sign in with accounts and sessions saved in PostgreSQL. The client includes workout logging, points, community views, and light/dark themes. Submitted workouts and personal goals are stored in PostgreSQL. Workout drafts, dashboard activity summaries, and pinned exercises stay in the browser, scoped to the signed-in account.
 
 ## Stack
 
@@ -24,7 +24,7 @@ npm install
 
 Configure PostgreSQL using the next section, then run `npm run dev` and open **http://127.0.0.1:5173**. The root command starts the Figma-designed client in `client/` and the API at **http://127.0.0.1:3001/api/health**. Vite proxies `/api` requests to Express, so no client environment file is needed. Stop both processes with **Ctrl+C**.
 
-Choose **Create account** on the first screen. Use a name, email address, and password of at least 15 characters and at most 72 UTF-8 bytes. Registration signs you in, and your session survives a page reload. To sign out, open **Account → Settings → Log out of GatorGainz**. You can then log in using the registered email and password, including from another browser. Account records are shared through PostgreSQL; workout data stays in the browser where it was created. Some statistics, community entries, and controls remain sample data or placeholders.
+Choose **Create account** on the first screen. Use a name, email address, and password of at least 15 characters and at most 72 UTF-8 bytes. Registration signs you in, and your session survives a page reload. To sign out, open **Account → Settings → Log out of GatorGainz**. You can then log in using the registered email and password, including from another browser. To save a workout, add exercises on **Log a Workout**, enter the total duration in minutes, and choose **Submit session to Account**. Saving updates the progress shown under **Workout Goals**. Some statistics, community entries, and controls remain sample data or placeholders.
 
 The former standalone `figma-ui/` export has been consolidated into `client/`, replacing the original dashboard. There is one frontend, installed and checked through the root npm workspace commands; pnpm and the separate port 8443 preview are no longer needed. Prototype accounts formerly stored in localStorage are removed when the app opens and are not migrated into real accounts. Register a new server account; old shared workout storage is not assigned to it.
 
@@ -97,7 +97,7 @@ The existing public fitness preview endpoints remain read-only:
 | GET    | `/api/health`   | Status and data source (`demo` or `postgres`)                |
 | GET    | `/api/users`    | Public profile IDs and display names                         |
 | GET    | `/api/workouts` | Workout history for all preview profiles                     |
-| GET    | `/api/goals`    | Goals and workout counts within each goal's date range       |
+| GET    | `/api/goals`    | Demo goals and workout counts within each goal's date range  |
 | GET    | `/api/rankings` | All-time workout totals, ranked by count then active minutes |
 
 Signed-in users can save, score, and read their own workouts. These routes need PostgreSQL (they return 503 in demo mode) and the session cookie; `POST`, `PUT`, and `DELETE` also need the `X-GatorGainz-Request: 1` header. None of them accept a user ID: the owner always comes from the session.
@@ -116,6 +116,10 @@ Signed-in users can save, score, and read their own workouts. These routes need 
 Points are calculated only on the server from the exercise catalog in `server/src/scoring/config.ts`; client point totals are ignored. Sending `exercises` requires a `submissionKey`: retrying with the same key returns the original workout and award (200, `created: false`) instead of awarding twice, and reusing a key with different data returns 409.
 
 Rankings are a SQL view computed from workouts. Goals count workouts between their start and target dates, inclusive. Both calculations also work in demo mode. Public profile responses exclude emails and password hashes. Sample profiles have no password and cannot sign in. Unknown routes return a JSON 404; unexpected errors return a generic JSON 500.
+
+Signed-in users can create and manage their PostgreSQL goals under `/api/me/goals`.
+See the [goal API contract and manual verification](docs/goal-api.md) for request bodies,
+response codes, and a two-account progress walkthrough.
 
 ## Checks and builds
 
@@ -139,6 +143,6 @@ Build output goes to `client/dist` and `server/dist`. `npm run start --workspace
 
 ## Next steps
 
-Connect the workout logger to authenticated API write routes with ownership checks, then add goal management. Workout browser storage is scoped by user ID but does not sync between devices. Email verification, password reset, and deployment configuration remain future work; the account implementation guide records the current limits.
+Connect the dashboard's recent activity and point displays to the persisted workout and scoring read APIs. Browser drafts and dashboard activity summaries are scoped by user ID and stay on the device. Email verification, password reset, and deployment configuration remain future work; the account implementation guide records the current limits.
 
 See [the starter backlog](docs/backlog.md) for small tasks to copy into Jira. The scaffold does not create an external Jira project or configure a CircleCI account connection.

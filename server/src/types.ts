@@ -1,9 +1,11 @@
 import type {
+  CreateGoalRequest,
   Goal,
   NewWorkoutRequest,
   PointsResponse,
   Ranking,
   ScoringVersion,
+  UpdateGoalRequest,
   UserSummary,
   Workout,
   WorkoutAward,
@@ -45,8 +47,22 @@ export class SubmissionKeyConflictError extends Error {
   }
 }
 
+export interface PersonalGoalStore {
+  list(userId: string): Promise<Goal[]>;
+  get(userId: string, goalId: string): Promise<Goal | null>;
+  create(userId: string, input: CreateGoalRequest): Promise<Goal>;
+  update(
+    userId: string,
+    goalId: string,
+    changes: UpdateGoalRequest,
+  ): Promise<Goal | 'invalid-date-range' | null>;
+  delete(userId: string, goalId: string): Promise<boolean>;
+}
+
 export interface FitnessStore {
   dataSource: 'demo' | 'postgres';
+  /** Personal goals are available with PostgreSQL. */
+  personalGoals?: PersonalGoalStore;
   checkConnection(): Promise<void>;
   getUsers(): Promise<UserSummary[]>;
   getWorkouts(): Promise<Workout[]>;
