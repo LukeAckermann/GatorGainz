@@ -7,6 +7,7 @@
     "build": "tsc --project tsconfig.build.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
+    "test:scoring": "jest --runInBand --config jest.scoring.config.cjs --coverage",
     "test": "jest --runInBand",
     "test:integration": "jest --runInBand --config jest.database.config.cjs --testPathPatterns=-postgres.test.ts",
     "test:ci": "jest --runInBand --ci --config jest.database.config.cjs --coverage",

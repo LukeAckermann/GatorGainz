@@ -1,7 +1,8 @@
 # Workout scoring and points (SCRUM-75)
 
 Owner: Luke Easterling. Depends on SCRUM-74 (approved scoring configuration) and authenticated
-workout persistence (SCRUM-14). Supplies SCRUM-79; verified further by SCRUM-80.
+workout persistence (SCRUM-14). Supplies SCRUM-79; verified further by SCRUM-80 (see
+[Scoring tests](ci.md#scoring-tests-scrum-80)).
 
 ## Where the code is
 
@@ -24,18 +25,35 @@ fields in the request are ignored.
 - Cardio: `round(base × minutes / 20 × (0.75 + 0.25 × metric / baseline))`. Minutes 1–600; the
   metric must be within the catalog range for that exercise.
 - Workout award: the sum of the rounded exercise awards.
+- Rounding: each exercise value is rounded half up (5.5 → 6). The server evaluates each formula
+  as one fraction, `(base × sets × reps) / 8` and
+  `(base × minutes × (3 × baseline + metric)) / (80 × baseline)`, and settles decimal metrics to
+  6 decimal places first, so exact halves are never lost to floating-point error.
+- Minimum activity: the smallest valid input can round to 0 points (Brisk walk, 1 min, 1 mi =
+  0.48). It is saved as a workout with a 0-point award.
 
 Unknown exercises, out-of-range or non-numeric values, an empty list, or more than 50
 exercises return `400` and create nothing. The same exercises and version always give the same
 result. A new formula must be added as a new version (`v2`), never by changing `v1`.
 
-Approved examples (also in `server/tests/scoring.test.ts`):
+Approved examples (also in `server/tests/scoring.test.ts` and `scoring-rules.test.ts`):
 
 | Exercises                                  | Points         |
 | ------------------------------------------ | -------------- |
 | Barbell bench press 4×8                    | 96             |
 | Outdoor run 20 min, 3 mi                   | 22             |
 | Back squat 3×10 + Outdoor run 40 min, 6 mi | 105 + 55 = 160 |
+
+### Rounding fix (SCRUM-80)
+
+The original implementation multiplied separate floating-point factors. For 1,936 whole-number
+cardio inputs whose exact value ends in .5, that produced x.4999… and awarded one point too few
+(for example Outdoor run, 3 min, 11 mi: exact 5.5, awarded 5 instead of 6). All ten cardio
+exercises were affected; strength scoring was already exact. SCRUM-80 evaluates the same v1
+formula as a single fraction. An exhaustive check of 19.4 million valid inputs (every whole-number
+input plus decimal metrics in 0.1 steps) now matches exact half-up rounding, and no result changed
+other than these exact halves. Awards that are already stored are not recalculated; an edited
+workout is re-scored with the corrected arithmetic.
 
 ## Submitting a scored workout
 
