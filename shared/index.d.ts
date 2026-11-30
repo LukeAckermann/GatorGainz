@@ -111,11 +111,25 @@ export interface ScoredWorkoutResponse extends WorkoutResponse {
   created: boolean;
 }
 
-/** GET /api/me/points. `total` is the sum of the persisted per-workout awards. */
-export interface PointsResponse {
+export interface LevelProgress {
+  /** The current level. New accounts start at level 1. */
+  level: number;
+  /** XP earned since the start of the current level. */
+  xpIntoLevel: number;
+  /** XP required to advance from the current level. */
+  xpRequiredForNextLevel: number;
+}
+
+/** Sum of the persisted per-workout awards and the underlying workout breakdown. */
+export interface WorkoutPoints {
   total: number;
   awardedWorkouts: number;
   breakdown: WorkoutAward[];
+}
+
+/** GET /api/me/points. Level and XP come from the same account's saved workout awards. */
+export interface PointsResponse extends WorkoutPoints {
+  progression: LevelProgress;
 }
 
 // ---- Private workout history ----

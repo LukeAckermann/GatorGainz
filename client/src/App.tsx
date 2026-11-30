@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { AuthUser, ExerciseDefinition as Workout } from "@gatorgainz/types";
+import type { AuthUser, ExerciseDefinition as Workout, LevelProgress, PointsResponse } from "@gatorgainz/types";
 import { EXERCISE_CATALOG as workouts } from "@gatorgainz/types/exercise-catalog";
 import { getAuthErrorMessage, getCurrentUser, loginAccount, logoutAccount, registerAccount } from "./auth-api";
+import { getPoints } from "./points-api";
 import { saveWorkout, WorkoutApiError, type WorkoutSubmission } from "./workout-api";
 import { WorkoutGoals } from "./workout-goals";
 import gatorMark from "./assets/gator-gainz-mark.png";
@@ -234,7 +235,7 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserAccount) 
   );
 }
 
-function Sidebar({ tab, setTab, user }: { tab: Tab; setTab: (tab: Tab) => void; user: UserAccount }) {
+function Sidebar({ tab, setTab, user, level }: { tab: Tab; setTab: (tab: Tab) => void; user: UserAccount; level?: number }) {
   const nav: { id: Tab; label: string; icon: IconName }[] = [
     { id: "home", label: "Overview", icon: "home" },
     { id: "log", label: "Log workout", icon: "plus" },
@@ -265,7 +266,7 @@ function Sidebar({ tab, setTab, user }: { tab: Tab; setTab: (tab: Tab) => void; 
           </Card>
           <Button className="mini-profile" onClick={() => setTab("profile")}>
             <div className="avatar avatar-green">{getInitials(user.fullName)}</div>
-            <div><strong>{user.fullName}</strong><span>Level 14</span></div>
+            <div><strong>{user.fullName}</strong>{level !== undefined && <span>Level {level}</span>}</div>
             <Icon name="chevron" size={16} />
           </Button>
         </div>
@@ -281,7 +282,11 @@ function Sidebar({ tab, setTab, user }: { tab: Tab; setTab: (tab: Tab) => void; 
   );
 }
 
-function TopBar({ title, points }: { title: string; points: number }) {
+function formatXp(points: number | null) {
+  return points?.toLocaleString() ?? "—";
+}
+
+function TopBar({ title, points }: { title: string; points: number | null }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState([
     { id: "friend", title: "New friend request", detail: "Taylor Morgan wants to connect.", action: "Accept" },
@@ -293,7 +298,7 @@ function TopBar({ title, points }: { title: string; points: number }) {
       <div className="mobile-logo"><Logo /></div>
       <span className="topbar-name">{title}</span>
       <div className="top-actions">
-        <div className="points-pill"><Icon name="bolt" size={15} /><strong>{points.toLocaleString()}</strong><span>pts</span></div>
+        <div className="points-pill"><Icon name="bolt" size={15} /><strong>{formatXp(points)}</strong><span>XP</span></div>
         <Button className="icon-button" label="Notifications" onClick={() => setShowNotifications((visible) => !visible)}>
           <Icon name="bell" size={19} />{notifications.length > 0 && <i />}
         </Button>
@@ -409,7 +414,7 @@ function RecentActivity({ latestSession }: { latestSession?: CompletedSession })
   );
 }
 
-function Dashboard({ goLog, points, completed, latestSession, user }: { goLog: () => void; points: number; completed: number; latestSession?: CompletedSession; user: UserAccount }) {
+function Dashboard({ goLog, points, completed, latestSession, user }: { goLog: () => void; points: number | null; completed: number; latestSession?: CompletedSession; user: UserAccount }) {
   return (
     <div className="page">
       <div className="welcome-row">
@@ -417,7 +422,7 @@ function Dashboard({ goLog, points, completed, latestSession, user }: { goLog: (
         <Button className="primary-button" onClick={goLog}><Icon name="plus" size={18} /> Log a workout</Button>
       </div>
       <div className="stats-grid">
-        <StatCard icon="bolt" label="Total points" value={points.toLocaleString()} detail="+420 this week" color="yellow" />
+        <StatCard icon="bolt" label="Total XP" value={formatXp(points)} detail="From saved workouts" color="yellow" />
         <StatCard icon="fire" label="Current streak" value="12 days" detail="Best: 16 days" color="coral" />
         <StatCard icon="clock" label="Active time" value="18h 20m" detail="This month" color="blue" />
         <StatCard icon="check" label="Workouts" value={completed.toString()} detail={`${8 + (completed - 46)} this month`} color="green" />
@@ -955,7 +960,7 @@ function WorkoutLogger({ userId, onComplete, onSessionExpired }: { userId: strin
   );
 }
 
-function Community({ points, user }: { points: number; user: UserAccount }) {
+function Community({ points, user }: { points: number | null; user: UserAccount }) {
   const [range, setRange] = useState("Weekly");
   const [following, setFollowing] = useState<string[]>(["Maya Chen"]);
   const [showPeople, setShowPeople] = useState(false);
@@ -1031,7 +1036,7 @@ function Community({ points, user }: { points: number; user: UserAccount }) {
           <div className="your-rank">
             <div className="rank">18</div><div className="avatar avatar-green">{getInitials(user.fullName)}</div>
             <div className="leader-copy"><strong>You</strong><span>Up 4 places this week</span></div>
-            <div className="leader-score"><Icon name="bolt" size={14} /><strong>{points.toLocaleString()}</strong><span>pts</span></div>
+            <div className="leader-score"><Icon name="bolt" size={14} /><strong>{formatXp(points)}</strong><span>pts</span></div>
           </div>
         </Card>
         <div className="community-side">
@@ -1069,7 +1074,31 @@ function Community({ points, user }: { points: number; user: UserAccount }) {
   );
 }
 
-function Profile({ points, completed, theme, setTheme, user, onLogout, isLoggingOut, logoutError }: { points: number; completed: number; theme: Theme; setTheme: (theme: Theme) => void; user: UserAccount; onLogout: () => void; isLoggingOut: boolean; logoutError: string }) {
+function ProfileLevel({ progression, xpError, onRetry }: { progression: LevelProgress | null; xpError: boolean; onRetry: () => void }) {
+  const next = progression ? progression.level + 1 : null;
+  return (
+    <div className="profile-level">
+      {progression && (
+        <>
+          <div><Label>Level {progression.level}</Label><span>{progression.xpIntoLevel.toLocaleString()} / {progression.xpRequiredForNextLevel.toLocaleString()} XP</span></div>
+          <div className="profile-progress" role="progressbar" aria-label={`XP toward Level ${next}`}
+            aria-valuemin={0} aria-valuemax={progression.xpRequiredForNextLevel} aria-valuenow={progression.xpIntoLevel}>
+            <span style={{ width: `${100 * progression.xpIntoLevel / progression.xpRequiredForNextLevel}%` }} />
+          </div>
+          <small>{(progression.xpRequiredForNextLevel - progression.xpIntoLevel).toLocaleString()} XP to Level {next}</small>
+        </>
+      )}
+      {xpError ? (
+        <div className="xp-feedback">
+          <small role="alert">{progression ? "Could not refresh your XP." : "Could not load your XP."}</small>
+          <Button className="secondary-button" onClick={onRetry}>Retry XP</Button>
+        </div>
+      ) : !progression && <small role="status">Loading XP…</small>}
+    </div>
+  );
+}
+
+function Profile({ points, progression, xpError, onRetryXp, completed, theme, setTheme, user, onLogout, isLoggingOut, logoutError }: { points: number | null; progression: LevelProgress | null; xpError: boolean; onRetryXp: () => void; completed: number; theme: Theme; setTheme: (theme: Theme) => void; user: UserAccount; onLogout: () => void; isLoggingOut: boolean; logoutError: string }) {
   const [showSettings, setShowSettings] = useState(false);
   return (
     <div className="page">
@@ -1101,21 +1130,17 @@ function Profile({ points, completed, theme, setTheme, user, onLogout, isLogging
         </Card>
       )}
       <Card className="profile-hero">
-        <div className="profile-avatar">{getInitials(user.fullName)}<div className="level-badge">14</div></div>
+        <div className="profile-avatar">{getInitials(user.fullName)}{progression && <div className="level-badge">{progression.level}</div>}</div>
         <div className="profile-identity">
           <div className="profile-name">{user.fullName}</div>
           <span>{getHandle(user)} · GatorGainz athlete</span>
           <p>Building strength, finding balance, and always chasing the next personal best.</p>
         </div>
-        <div className="profile-level">
-          <div><Label>Level 14</Label><span>{points.toLocaleString()} / 3,200 XP</span></div>
-          <div className="profile-progress"><span style={{ width: `${Math.min(100, Math.round((points / 3200) * 100))}%` }} /></div>
-          <small>{Math.max(0, 3200 - points).toLocaleString()} XP to Level 15</small>
-        </div>
+        <ProfileLevel progression={progression} xpError={xpError} onRetry={onRetryXp} />
       </Card>
       <div className="stats-grid profile-stats">
         <StatCard icon="check" label="Workouts completed" value={completed.toString()} detail="Since January 2025" color="green" />
-        <StatCard icon="bolt" label="Current points" value={points.toLocaleString()} detail="Top 8% globally" color="yellow" />
+        <StatCard icon="bolt" label="Total XP" value={formatXp(points)} detail="From saved workouts" color="yellow" />
         <StatCard icon="clock" label="Training time" value="72h 15m" detail="1h 34m average" color="blue" />
         <StatCard icon="fire" label="Longest streak" value="16 days" detail="Current: 12 days" color="coral" />
       </div>
@@ -1150,6 +1175,11 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
   const [logoutError, setLogoutError] = useState("");
   const completedKey = accountStorageKey(completedSessionsStorageKey, currentUser.id);
   const [sessionToastPoints, setSessionToastPoints] = useState<number | null>(null);
+  const [levelUp, setLevelUp] = useState<number | null>(null);
+  const [xp, setXp] = useState<Pick<PointsResponse, "total" | "progression"> | null>(null);
+  const [xpError, setXpError] = useState(false);
+  const [xpRevision, setXpRevision] = useState(0);
+  const previousLevel = useRef<number | null>(null);
   const [completedSessions, setCompletedSessions] = useState<CompletedSession[]>(() => {
     try {
       const saved = window.localStorage.getItem(completedKey);
@@ -1158,18 +1188,47 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
       return [];
     }
   });
-  const earnedPoints = completedSessions.reduce((total, session) => total + session.earned, 0);
-  const points = 2840 + earnedPoints;
+  const points = xp?.total ?? null;
+  const progression = xp?.progression ?? null;
   const completed = 46 + completedSessions.length;
   const titles = useMemo(() => ({ home: "Overview", log: "Log workout", community: "Community", profile: "Account" }), []);
   useEffect(() => {
     window.localStorage.setItem(completedKey, JSON.stringify(completedSessions));
   }, [completedKey, completedSessions]);
   useEffect(() => {
-    if (sessionToastPoints === null) return;
-    const timer = window.setTimeout(() => setSessionToastPoints(null), 3200);
+    if (sessionToastPoints === null && levelUp === null) return;
+    const timer = window.setTimeout(() => {
+      setSessionToastPoints(null);
+      setLevelUp(null);
+    }, 3200);
     return () => window.clearTimeout(timer);
-  }, [sessionToastPoints]);
+  }, [sessionToastPoints, levelUp]);
+  useEffect(() => {
+    const request = new AbortController();
+    setXpError(false);
+    getPoints(request.signal)
+      .then((response) => {
+        if (request.signal.aborted) return;
+        if (!response) {
+          onSessionExpired();
+          return;
+        }
+        const { total, progression } = response;
+        if (previousLevel.current !== null && progression.level > previousLevel.current) {
+          setLevelUp(progression.level);
+        }
+        previousLevel.current = progression.level;
+        setXp({ total, progression });
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setXpError(true);
+      });
+    return () => request.abort();
+  }, [onSessionExpired, xpRevision]);
+
+  function refreshXp() {
+    setXpRevision((revision) => revision + 1);
+  }
 
   function completeSession(session: CompletedSession) {
     setCompletedSessions((current) =>
@@ -1178,6 +1237,7 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
         : [session, ...current],
     );
     setSessionToastPoints(session.earned);
+    refreshXp();
   }
   async function logout() {
     if (isLoggingOut) return;
@@ -1194,14 +1254,18 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
 
   return (
     <>
-      <Sidebar tab={tab} setTab={setTab} user={currentUser} />
+      <Sidebar tab={tab} setTab={setTab} user={currentUser} level={progression?.level} />
       <main className="main-area">
         <TopBar title={titles[tab]} points={points} />
         {tab === "home" && <Dashboard goLog={() => setTab("log")} points={points} completed={completed} latestSession={completedSessions[0]} user={currentUser} />}
         {tab === "log" && <WorkoutLogger userId={currentUser.id} onComplete={completeSession} onSessionExpired={onSessionExpired} />}
         {tab === "community" && <Community points={points} user={currentUser} />}
-        {tab === "profile" && <Profile points={points} completed={completed} theme={theme} setTheme={setTheme} user={currentUser} onLogout={logout} isLoggingOut={isLoggingOut} logoutError={logoutError} />}
-        {sessionToastPoints !== null && <div className="session-toast"><Icon name="bolt" size={17} /> Session points: +{sessionToastPoints}</div>}
+        {tab === "profile" && <Profile points={points} progression={progression} xpError={xpError} onRetryXp={refreshXp} completed={completed} theme={theme} setTheme={setTheme} user={currentUser} onLogout={logout} isLoggingOut={isLoggingOut} logoutError={logoutError} />}
+        {(levelUp !== null || sessionToastPoints !== null) && (
+          <div className="session-toast" role="status"><Icon name="bolt" size={17} />
+            {levelUp !== null ? `Level ${levelUp} reached!` : `Session XP +${sessionToastPoints?.toLocaleString()}`}
+          </div>
+        )}
       </main>
     </>
   );

@@ -58,6 +58,49 @@ describePostgres('PostgreSQL workout scoring and points (SCRUM-75)', () => {
     expect(await counts('stored-key-01')).toEqual({ workouts: 1, awards: 1, exercises: 1 });
   });
 
+  it('levels up at an exact saved XP threshold and reads the level from the current saved awards', async () => {
+    const a = await register(app, 'Alpha');
+    const b = await register(app, 'Bravo');
+    const points = (api: App, cookie: string) =>
+      request(api).get('/api/me/points').set('Cookie', cookie).expect(200);
+    const initial = { level: 1, xpIntoLevel: 0, xpRequiredForNextLevel: 100 };
+    expect((await points(app, a.cookie)).body).toMatchObject({ total: 0, progression: initial });
+
+    await submit(app, a.cookie, { submissionKey: 'level-bench-01', exercises: bench }).expect(201);
+    expect((await points(app, a.cookie)).body).toMatchObject({
+      total: 96,
+      progression: { ...initial, xpIntoLevel: 96 },
+    });
+
+    const exercise = [{ name: 'Deadlift', sets: 1, reps: 1 }]; // 4 XP
+    const submission = { submissionKey: 'level-deadlift-01', exercises: exercise };
+    const first = await submit(app, a.cookie, submission).expect(201);
+    expect(first.body.award.points).toBe(4);
+    const retry = await submit(app, a.cookie, submission).expect(200);
+    expect(retry.body.workout.id).toBe(first.body.workout.id);
+
+    const restarted = db.startApi();
+    expect((await points(restarted, a.cookie)).body).toMatchObject({
+      total: 100,
+      awardedWorkouts: 2,
+      progression: { level: 2, xpIntoLevel: 0, xpRequiredForNextLevel: 283 },
+    });
+    expect((await points(restarted, b.cookie)).body).toMatchObject({
+      total: 0,
+      progression: initial,
+    });
+
+    await request(restarted)
+      .delete(`/api/me/workouts/${first.body.workout.id}`)
+      .set('Cookie', a.cookie)
+      .set('X-GatorGainz-Request', '1')
+      .expect(204);
+    expect((await points(restarted, a.cookie)).body).toMatchObject({
+      total: 96,
+      progression: { ...initial, xpIntoLevel: 96 },
+    });
+  });
+
   it('creates exactly one award after 10 sequential retries', async () => {
     const a = await register(app, 'Alpha');
     const statuses: number[] = [];

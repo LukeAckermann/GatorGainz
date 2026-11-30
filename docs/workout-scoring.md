@@ -87,6 +87,7 @@ version cannot change past totals. Workouts without exercises contribute nothing
 {
   "total": 182,
   "awardedWorkouts": 1,
+  "progression": { "level": 2, "xpIntoLevel": 82, "xpRequiredForNextLevel": 283 },
   "breakdown": [
     {
       "workoutId": "0dfadb6e-…",
@@ -105,6 +106,19 @@ version cannot change past totals. Workouts without exercises contribute nothing
 
 The total and breakdown come from one SQL statement, so they always agree. The endpoint takes no
 user ID (`?userId=` is ignored); it needs a session and returns `401` without one.
+
+## XP and levels
+
+One saved workout point counts as one XP. Accounts start at Level 1 with zero XP.
+Advancing from a level costs `ceil(base_xp * level ** exponent)` XP, with the constants
+in [`leveling.ts`](../server/src/scoring/leveling.ts). The current values are 100 and 1.5.
+The first three advances cost 100, 283, and 520 XP, so levels 2, 3, and 4 begin at total
+XP of 100, 383, and 903, respectively. XP beyond a threshold carries into the next level.
+
+The server derives progression from the same PostgreSQL total on every read. Editing or
+deleting a scored workout changes the total and can lower the level. Retrying a saved
+workout keeps one award. The app reads progression at sign-in and refreshes it after a
+successful workout submission.
 
 ## Edit and delete policy
 
