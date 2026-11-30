@@ -616,6 +616,7 @@ body {
 .level-badge { background: var(--coral); }
 .profile-level { width: 100%; border-radius: 8px; background: #071c3c; }
 .profile-progress span { background: var(--coral); }
+.profile-level .xp-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .info-grid { grid-template-columns: 1fr; }
 .session-toast {
   right: max(16px, calc((100vw - 820px) / 2 + 16px));

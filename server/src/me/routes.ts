@@ -8,6 +8,7 @@ import type {
 import type { AuthStore } from '../auth/store';
 import { createRequestVerifier, requireJson } from '../auth/routes';
 import { createRequireUser } from '../auth/require-user';
+import { getLevelProgress } from '../scoring/leveling';
 import { buildUpdate } from '../scoring/service';
 import type { FitnessStore } from '../types';
 import { createGoalRouter } from './goal-routes';
@@ -99,7 +100,11 @@ export function createMeRouter(store: FitnessStore, options: MeRouteOptions = {}
   });
 
   router.get('/points', async (_request, response) => {
-    response.json((await store.getUserPoints(owner(response.locals))) satisfies PointsResponse);
+    const points = await store.getUserPoints(owner(response.locals));
+    response.json({
+      ...points,
+      progression: getLevelProgress(points.total),
+    } satisfies PointsResponse);
   });
 
   return router;

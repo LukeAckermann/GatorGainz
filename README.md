@@ -109,7 +109,7 @@ Signed-in users can save, score, and read their own workouts. These routes need 
 | GET    | `/api/me/workouts`     | `?limit=&start=&end=&cursor=` → 200 `{ items, pagination }`, paginated private history; see [history](docs/workout-history.md) |
 | PUT    | `/api/me/workouts/:id` | Same body as POST without `submissionKey` → 200, re-scored; 404 if not yours                                                   |
 | DELETE | `/api/me/workouts/:id` | 204; removes the workout and its award; 404 if not yours                                                                       |
-| GET    | `/api/me/points`       | 200 `{ total, awardedWorkouts, breakdown }`, the sum of your persisted awards; see [scoring](docs/workout-scoring.md)          |
+| GET    | `/api/me/points`       | 200 `{ total, awardedWorkouts, breakdown, progression }`, saved workout XP and level; see [scoring](docs/workout-scoring.md)   |
 
 `name` is 1–120 characters, `category` is `strength`, `cardio`, or `mobility`, `durationMinutes` is a whole number from 1 to 1440, and `completedAt` is a real `YYYY-MM-DD` date that is not in the future. Any `userId` in the body is ignored. Saved workouts count toward goals and rankings immediately.
 

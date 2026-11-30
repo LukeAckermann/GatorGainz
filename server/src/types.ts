@@ -2,7 +2,6 @@ import type {
   CreateGoalRequest,
   Goal,
   NewWorkoutRequest,
-  PointsResponse,
   Ranking,
   ScoringVersion,
   UpdateGoalRequest,
@@ -10,6 +9,7 @@ import type {
   Workout,
   WorkoutAward,
   WorkoutHistoryItem,
+  WorkoutPoints,
 } from '@gatorgainz/types';
 import type { HistoryQuery } from './me/history-query';
 import type { ScoredExercise, ScoringResult } from './scoring/score';
@@ -87,7 +87,7 @@ export interface FitnessStore {
   /** Deletes an owned workout with its exercises and award. False when not found for this user. */
   deleteUserWorkout(userId: string, workoutId: string): Promise<boolean>;
   /** Sum of the user's persisted awards, with each award. */
-  getUserPoints(userId: string): Promise<PointsResponse>;
+  getUserPoints(userId: string): Promise<WorkoutPoints>;
   getGoals(): Promise<Goal[]>;
   getRankings(): Promise<Ranking[]>;
 }
