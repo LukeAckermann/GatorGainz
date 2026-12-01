@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Workout, WorkoutAward } from '@gatorgainz/types';
 import { compareHistoryDescending } from '../me/history-query';
+import { RECENT_WORKOUT_LIMIT } from '../me/summary';
 import type { ScoredExercise, ScoringResult } from '../scoring/score';
 import { SubmissionKeyConflictError, type FitnessStore, type SubmittedWorkout } from '../types';
 import { demoGoals, demoUsers, demoWorkouts as initialWorkouts } from './demo';
@@ -144,6 +145,28 @@ export function createDemoStore(): FitnessStore {
         total: awards.reduce((sum, award) => sum + award.points, 0),
         awardedWorkouts: awards.length,
         breakdown: awards,
+      };
+    },
+    async getAccountSummary(userId) {
+      const mine = demoWorkouts.filter((w) => w.userId === userId).map(historyItem);
+      const goals = demoGoals
+        .filter((goal) => goal.userId === userId)
+        .map((goal) => ({
+          ...goal,
+          completedWorkouts: mine.filter(
+            (w) => w.completedAt >= goal.startDate && w.completedAt <= goal.targetDate,
+          ).length,
+        }))
+        .sort((a, b) => a.targetDate.localeCompare(b.targetDate) || a.id.localeCompare(b.id));
+      return {
+        totals: {
+          workouts: mine.length,
+          activeMinutes: mine.reduce((sum, w) => sum + w.durationMinutes, 0),
+          points: mine.reduce((sum, w) => sum + (w.points ?? 0), 0),
+          scoredWorkouts: mine.filter((w) => w.points !== null).length,
+        },
+        recentWorkouts: mine.sort(compareHistoryDescending).slice(0, RECENT_WORKOUT_LIMIT),
+        goals,
       };
     },
     async getGoals() {

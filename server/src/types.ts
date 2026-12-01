@@ -12,6 +12,7 @@ import type {
   WorkoutPoints,
 } from '@gatorgainz/types';
 import type { HistoryQuery } from './me/history-query';
+import type { AccountSummaryData } from './me/summary';
 import type { ScoredExercise, ScoringResult } from './scoring/score';
 
 /** Validated workout fields shared by create and edit. */
@@ -88,6 +89,8 @@ export interface FitnessStore {
   deleteUserWorkout(userId: string, workoutId: string): Promise<boolean>;
   /** Sum of the user's persisted awards, with each award. */
   getUserPoints(userId: string): Promise<WorkoutPoints>;
+  /** Totals, newest workouts, and goals with counts for one user, from one consistent snapshot. */
+  getAccountSummary(userId: string): Promise<AccountSummaryData>;
   getGoals(): Promise<Goal[]>;
   getRankings(): Promise<Ranking[]>;
 }

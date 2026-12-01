@@ -193,6 +193,47 @@ export interface Goal extends CreateGoalRequest {
   completedWorkouts: number;
 }
 
+// ---- Signed-in dashboard and profile (SCRUM-79) ----
+
+/** One of the signed-in user's goals with server-calculated progress. */
+export interface GoalProgress {
+  id: string;
+  title: string;
+  targetWorkouts: number;
+  /** Same count as Goal.completedWorkouts: saved workouts in the inclusive date range. */
+  completedWorkouts: number;
+  /** floor(completed / target × 100), capped at 100. Calculated on the server. */
+  percentComplete: number;
+  startDate: string;
+  targetDate: string;
+  /** Relative to the server's current UTC date. A met target is always "completed". */
+  status: 'upcoming' | 'active' | 'completed' | 'expired';
+}
+
+/**
+ * GET /api/me/summary. Everything the dashboard and profile show for the signed-in account,
+ * read from one database snapshot. Totals are all time. Zero means "none yet", never "unknown".
+ */
+export interface AccountSummaryResponse {
+  account: AuthUser;
+  totals: {
+    workouts: number;
+    activeMinutes: number;
+    /** Sum of saved awards (XP); same value as GET /api/me/points `total`. */
+    points: number;
+    /** Workouts that have an award (were saved with exercises). */
+    scoredWorkouts: number;
+  };
+  /** Derived from totals.points; same as GET /api/me/points `progression`. */
+  progression: LevelProgress;
+  /** Up to 5 newest workouts, in the same order as GET /api/me/workouts. */
+  recentWorkouts: WorkoutHistoryItem[];
+  /** Every goal: active first, then upcoming, completed, and expired. */
+  goals: GoalProgress[];
+  /** Server time the summary was read (ISO 8601). */
+  generatedAt: string;
+}
+
 export interface Ranking {
   rank: number;
   userId: string;

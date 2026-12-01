@@ -1,16 +1,11 @@
 import express, { type ErrorRequestHandler } from 'express';
 import type { FitnessStore } from './types';
-import { createAuthRouter, type AuthOptions } from './auth/routes';
+import { createAuthRouter } from './auth/routes';
 import { createCommunityRouter, createInviteRouter } from './community/routes';
-import type { CommunityStore } from './community/store';
 import { createWorkoutRouter } from './workouts/routes';
-import { createMeRouter } from './me/routes';
+import { createMeRouter, type MeRouteOptions } from './me/routes';
 
-interface AppOptions extends AuthOptions {
-  communityStore?: CommunityStore;
-}
-
-export function createApp(store: FitnessStore, options: AppOptions = {}) {
+export function createApp(store: FitnessStore, options: MeRouteOptions = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api/auth', (_request, response, next) => {

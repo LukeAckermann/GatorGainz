@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type {
+  AccountSummaryResponse,
   AuthUser,
   PointsResponse,
   ScoredWorkoutResponse,
@@ -15,15 +16,19 @@ import type { FitnessStore } from '../types';
 import { createAccountRouter } from './account-routes';
 import { createGoalRouter } from './goal-routes';
 import { encodeCursor, parseHistoryQuery } from './history-query';
+import { goalProgress, orderGoals, utcDate } from './summary';
+
+export interface MeRouteOptions extends AuthOptions {
+  /** Clock for date-relative values such as goal status. Defaults to the system clock. */
+  now?: () => Date;
+  communityStore?: CommunityStore;
+}
 
 /**
  * Private, session-owned routes under /api/me. None of them accept a user ID: the owner is
  * always the signed-in account. Separate from the public preview routes (/api/workouts, etc.).
  */
-export function createMeRouter(
-  store: FitnessStore,
-  options: AuthOptions & { communityStore?: CommunityStore } = {},
-) {
+export function createMeRouter(store: FitnessStore, options: MeRouteOptions = {}) {
   const router = Router();
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
@@ -99,6 +104,21 @@ export function createMeRouter(
       return;
     }
     response.status(204).end();
+  });
+
+  router.get('/summary', async (_request, response) => {
+    const user = response.locals.user as AuthUser;
+    const now = (options.now ?? (() => new Date()))();
+    const data = await store.getAccountSummary(user.id);
+    const today = utcDate(now);
+    response.json({
+      account: user,
+      totals: data.totals,
+      progression: getLevelProgress(data.totals.points),
+      recentWorkouts: data.recentWorkouts,
+      goals: orderGoals(data.goals.map((goal) => goalProgress(goal, today))),
+      generatedAt: now.toISOString(),
+    } satisfies AccountSummaryResponse);
   });
 
   router.get('/points', async (_request, response) => {

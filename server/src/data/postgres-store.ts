@@ -15,6 +15,7 @@ import {
   type WorkoutFields,
 } from '../types';
 import type { ScoredExercise, ScoringResult } from '../scoring/score';
+import { RECENT_WORKOUT_LIMIT, type AccountSummaryData } from '../me/summary';
 
 const workoutColumns = `id, user_id AS "userId", name, category,
   duration_minutes AS "durationMinutes", to_char(completed_at, 'YYYY-MM-DD') AS "completedAt"`;
@@ -32,6 +33,22 @@ async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promis
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Runs read-only queries against one snapshot so related values cannot disagree. */
+async function inSnapshot<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const result = await work(client);
     await client.query('COMMIT');
     return result;
@@ -272,6 +289,45 @@ export function createPostgresStore(pool: Pool): FitnessStore {
           .filter((row) => row.workoutId !== null)
           .map(({ total: _t, count: _c, ...award }) => award),
       };
+    },
+    async getAccountSummary(userId) {
+      return inSnapshot<AccountSummaryData>(pool, async (client) => {
+        const totals = await client.query<AccountSummaryData['totals']>(
+          `SELECT COUNT(w.id)::integer AS workouts,
+                  COALESCE(SUM(w.duration_minutes), 0)::integer AS "activeMinutes",
+                  COALESCE(SUM(a.points), 0)::integer AS points,
+                  COUNT(a.workout_id)::integer AS "scoredWorkouts"
+           FROM workouts w LEFT JOIN workout_awards a ON a.workout_id = w.id
+           WHERE w.user_id = $1`,
+          [userId],
+        );
+        // Same columns and order as GET /api/me/workouts.
+        const recent = await client.query<WorkoutHistoryItem>(
+          `SELECT w.id, w.user_id AS "userId", w.name, w.category,
+                  w.duration_minutes AS "durationMinutes",
+                  to_char(w.completed_at, 'YYYY-MM-DD') AS "completedAt", ${recordedAtColumn},
+                  a.points, a.scoring_version AS "scoringVersion"
+           FROM workouts w LEFT JOIN workout_awards a ON a.workout_id = w.id
+           WHERE w.user_id = $1
+           ORDER BY w.completed_at DESC, w.created_at DESC, w.id DESC
+           LIMIT $2`,
+          [userId, RECENT_WORKOUT_LIMIT],
+        );
+        // Same columns and progress count as GET /api/me/goals.
+        const goals = await client.query<Goal>(
+          `SELECT ${goalColumns} FROM goals g WHERE g.user_id = $1 ORDER BY g.target_date, g.id`,
+          [userId],
+        );
+        return {
+          totals: totals.rows[0],
+          recentWorkouts: recent.rows.map((row) => ({
+            ...row,
+            points: row.points ?? null,
+            scoringVersion: row.scoringVersion ?? null,
+          })),
+          goals: goals.rows,
+        };
+      });
     },
     async getGoals() {
       const { rows } = await pool.query<Goal>(`

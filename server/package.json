@@ -11,7 +11,8 @@
     "test": "jest --runInBand",
     "test:integration": "jest --runInBand --config jest.database.config.cjs --testPathPatterns=-postgres.test.ts",
     "test:ci": "jest --runInBand --ci --config jest.database.config.cjs --coverage",
-    "db:setup": "tsx scripts/setup-db.ts"
+    "db:setup": "tsx scripts/setup-db.ts",
+    "db:fixture:dashboard": "tsx scripts/seed-dashboard-fixture.ts"
   },
   "dependencies": {
     "@gatorgainz/types": "0.1.0",
