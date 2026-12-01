@@ -45,6 +45,7 @@ type SessionExercise = Workout & {
 };
 
 type CompletedSession = {
+  created: boolean;
   workoutId?: string;
   name: string;
   earned: number;
@@ -752,14 +753,19 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
   const [duration, setDuration] = useState(savedDraft.duration);
   const [submission, setSubmission] = useState(savedDraft.submission);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saveError, setSaveError] = useState(savedDraft.submission ? "Your previous save was not confirmed. Retry this session to check before starting a new workout." : "");
+  const [saveNotice, setSaveNotice] = useState("");
+  const [draftWarning, setDraftWarning] = useState(false);
   const [durationError, setDurationError] = useState("");
   const [goalsRevision, setGoalsRevision] = useState(0);
   const pendingSave = useRef<AbortController>(null);
   const durationInput = useRef<HTMLInputElement>(null);
   const [showMuscleMap, setShowMuscleMap] = useState(() => {
-    const saved = window.localStorage.getItem(muscleMapKey);
-    return saved !== "false";
+    try {
+      return window.localStorage.getItem(muscleMapKey) !== "false";
+    } catch {
+      return true;
+    }
   });
   const [pinnedWorkouts, setPinnedWorkouts] = useState<string[]>(() => {
     try {
@@ -784,26 +790,40 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
   const sessionPoints = sessionExercises.reduce((total, exercise) => total + exercise.earned, 0);
 
   const writeDraft = useCallback((attempt: WorkoutSubmission | null) => {
-    window.localStorage.setItem(draftKey, JSON.stringify({
-      selectedName: selected.name,
-      sets,
-      reps,
-      minutes,
-      metricValue,
-      exercises: sessionExercises,
-      duration,
-      submission: attempt,
-    }));
+    try {
+      window.localStorage.setItem(draftKey, JSON.stringify({
+        selectedName: selected.name,
+        sets,
+        reps,
+        minutes,
+        metricValue,
+        exercises: sessionExercises,
+        duration,
+        submission: attempt,
+      }));
+      setDraftWarning(false);
+    } catch {
+      // Keep the in-memory request and retry key even when browser storage is full or blocked.
+      setDraftWarning(true);
+    }
   }, [draftKey, selected.name, sets, reps, minutes, metricValue, sessionExercises, duration]);
 
   useEffect(() => writeDraft(submission), [writeDraft, submission]);
   useEffect(() => () => pendingSave.current?.abort(), []);
 
   useEffect(() => {
-    window.localStorage.setItem(pinsKey, JSON.stringify(pinnedWorkouts));
+    try {
+      window.localStorage.setItem(pinsKey, JSON.stringify(pinnedWorkouts));
+    } catch {
+      // An optional preference must not prevent saving a workout.
+    }
   }, [pinsKey, pinnedWorkouts]);
   useEffect(() => {
-    window.localStorage.setItem(muscleMapKey, showMuscleMap.toString());
+    try {
+      window.localStorage.setItem(muscleMapKey, showMuscleMap.toString());
+    } catch {
+      // An optional preference must not prevent saving a workout.
+    }
   }, [muscleMapKey, showMuscleMap]);
 
   function togglePinned(workoutName: string) {
@@ -827,7 +847,8 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
   }
 
   function addExercise() {
-    if (sessionExercises.length >= workoutExerciseLimit) return;
+    if (sessionExercises.length >= workoutExerciseLimit || pendingSave.current) return;
+    setSaveNotice("");
     setComplete(true);
     setSessionExercises((current) => [...current, {
       ...selected,
@@ -842,6 +863,8 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
   }
 
   function editExercise(exercise: SessionExercise) {
+    if (pendingSave.current) return;
+    setSaveNotice("");
     setSelected(workouts.find((workout) => workout.name === exercise.name) ?? exercise);
     setSets(exercise.sets);
     setReps(exercise.reps);
@@ -854,6 +877,7 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
     if (sessionExercises.length === 0 || pendingSave.current) return;
     const durationMinutes = Number(duration);
     setSaveError("");
+    setSaveNotice("");
     if (sessionExercises.length > workoutExerciseLimit) {
       setSaveError(`Remove exercises before saving. A workout can include up to ${workoutExerciseLimit} exercises.`);
       return;
@@ -877,7 +901,11 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
         onSessionExpired();
         return;
       }
+      setSaveNotice(saved.created
+        ? `Workout saved to your account. ${saved.award?.points ?? 0} XP earned.`
+        : `This workout is already saved. No duplicate workout or XP was added.`);
       onComplete({
+        created: saved.created,
         workoutId: saved.workout.id,
         name: saved.workout.name,
         earned: saved.award?.points ?? 0,
@@ -892,8 +920,8 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
       if (controller.signal.aborted) return;
       if (error instanceof WorkoutApiError && error.status === 401) onSessionExpired();
       else {
-        const detail = error instanceof WorkoutApiError ? error.message : "Check your connection and try again.";
-        setSaveError(`Could not save your workout. ${detail}`);
+        const detail = error instanceof WorkoutApiError ? error.message : "We could not confirm the save. Retry your unchanged session to check.";
+        setSaveError(`${detail} Your session is still here.`);
       }
     } finally {
       pendingSave.current = null;
@@ -985,7 +1013,10 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
           <p className="builder-note">{sessionExercises.length >= workoutExerciseLimit
             ? `A workout can include up to ${workoutExerciseLimit} exercises.`
             : "Your exercise and edits are saved automatically until you submit the full session."}</p>
-          <div className="session-builder">
+          <div className="session-builder" aria-busy={isSubmitting}>
+            {draftWarning && sessionExercises.length > 0 && <p className="session-save-error" role="status">Browser storage is unavailable. Keep this tab open until your workout is saved; your draft may not survive a reload.</p>}
+            {saveNotice && <p className="session-save-success" role="status">{saveNotice}</p>}
+            {isSubmitting && <p className="session-save-status" role="status">Saving your workout… Please wait for confirmation.</p>}
             <div className="session-builder-head">
               <div><Label>Current session</Label><strong>{sessionExercises.length} exercises</strong></div>
               <span>{sessionPoints.toLocaleString()} pts</span>
@@ -1018,7 +1049,7 @@ function WorkoutLogger({ userId, onComplete, onGoalsChanged, onSessionExpired }:
             )}
             {saveError && <p className="session-save-error" role="alert">{saveError}</p>}
             <Button className="submit-session-button" disabled={sessionExercises.length === 0 || isSubmitting} onClick={submitSession}>
-              <Icon name="check" size={17} /> {isSubmitting ? "Saving session…" : "Submit session to Account"}
+              <Icon name="check" size={17} /> {isSubmitting ? "Saving workout…" : saveError ? "Retry save" : "Save workout to Account"}
             </Button>
           </div>
         </Card>
@@ -1312,7 +1343,7 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
   }
 
   function completeSession(session: CompletedSession) {
-    setSessionToastPoints(session.earned);
+    if (session.created) setSessionToastPoints(session.earned);
     void refresh();
   }
   const accountUpdated = useCallback((saved: UserAccount) => {
