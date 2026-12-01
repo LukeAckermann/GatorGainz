@@ -44,8 +44,11 @@ jobs:
             })().catch(error => { console.error(error.message); process.exitCode = 1; });
             NODE
       - run:
+          # Fails on a failing test, a scoring coverage threshold miss (90% statements and
+          # branches in server/src/scoring), or any skipped test / unexecuted PostgreSQL suite.
           name: Validate backend with PostgreSQL and collect coverage
           command: npm run test:ci
+      # store_* steps also run after a failed step, so failing runs keep their reports.
       - store_test_results:
           path: server/test-results
       - store_artifacts:

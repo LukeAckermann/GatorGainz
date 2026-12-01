@@ -27,18 +27,21 @@ No production database connection or application secrets are needed for these te
 
 ## What a run checks
 
-| Step               | Validation                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------------- |
-| Install            | `npm ci` installs the exact dependencies in `package-lock.json`.                          |
-| Typecheck          | `npm run typecheck` checks the client, backend, and test TypeScript.                      |
-| Database readiness | A bounded connection check waits for the PostgreSQL service.                              |
-| Backend validation | `npm run test:ci` requires `TEST_DATABASE_URL` and runs all Jest suites with coverage.    |
-| Reports            | JUnit XML is uploaded to the Tests tab; raw results and coverage are stored as artifacts. |
-| Build              | `npm run build` compiles the API and builds the production client.                        |
+| Step               | Validation                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Install            | `npm ci` installs the exact dependencies in `package-lock.json`.                                                       |
+| Typecheck          | `npm run typecheck` checks the client, backend, and test TypeScript.                                                   |
+| Database readiness | A bounded connection check waits for the PostgreSQL service.                                                           |
+| Backend validation | `npm run test:ci` requires `TEST_DATABASE_URL` and runs all Jest suites with coverage.                                 |
+| Scoring coverage   | Jest fails the run if `server/src/scoring` drops below 90% statements, branches, functions, or lines.                  |
+| No silent skips    | `scripts/verify-test-report.cjs` fails the run if any test was skipped or any `*-postgres.test.ts` suite ran no tests. |
+| Reports            | JUnit XML is uploaded to the Tests tab; raw results and coverage are stored as artifacts, also on failing runs.        |
+| Build              | `npm run build` compiles the API and builds the production client.                                                     |
 
 Test reports use [`jest-junit`](https://github.com/jest-community/jest-junit) and CircleCI's
 [`store_test_results`](https://circleci.com/docs/guides/test/collect-test-data/) step.
-Coverage is collected as a baseline; there is no minimum coverage gate yet.
+Coverage is collected for the whole backend. The scoring module has a minimum gate (SCRUM-80);
+the rest of the backend is a baseline without a gate.
 
 ## Run the same validation locally
 
@@ -77,16 +80,42 @@ You can also set `TEST_DATABASE_URL` in the ignored `server/.env` file. Existing
 environment variables take precedence. Never point tests at a production database.
 The test role needs permission to create schemas in the dedicated database.
 
-| Command                    | Purpose                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| `npm test`                 | Normal Jest run; PostgreSQL suites skip when no test URL is configured.        |
-| `npm run test:integration` | Both `*-postgres.test.ts` suites; missing test URL is an error.                |
-| `npm run test:ci`          | All backend tests, required PostgreSQL connection, JUnit output, and coverage. |
-| `npm run check`            | Normal typecheck, tests, and build. Database tests remain optional.            |
-| `npm run check:ci`         | Typecheck, required database validation, and build.                            |
+| Command                    | Purpose                                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                 | Normal Jest run; PostgreSQL suites skip when no test URL is configured.                                                     |
+| `npm run test:integration` | Both `*-postgres.test.ts` suites; missing test URL is an error.                                                             |
+| `npm run test:ci`          | All backend tests, required PostgreSQL connection, JUnit output, coverage, scoring threshold, and the no-skip report check. |
+| `npm run test:scoring`     | Fast scoring-only check without a database: scoring and XP unit tests plus the scoring coverage threshold.                  |
+| `npm run check`            | Normal typecheck, tests, and build. Database tests remain optional.                                                         |
+| `npm run check:ci`         | Typecheck, required database validation, and build.                                                                         |
 
 Reports are written to `server/test-results/jest/junit.xml`; HTML coverage is at
-`server/coverage/lcov-report/index.html`. These generated directories are ignored by Git.
+`server/coverage/lcov-report/index.html` (open `src/scoring` for the scoring module).
+`npm run test:scoring` writes its report to `server/coverage/scoring/lcov-report/index.html`.
+These generated directories are ignored by Git.
+
+## Scoring tests (SCRUM-80)
+
+Scoring errors must be caught before merge. The scoring checks are part of `npm run check:ci`,
+so CircleCI runs them on every push.
+
+| File                                               | What it checks                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/tests/scoring-rules.test.ts`               | The approved SCRUM-74 examples; every catalog exercise at its minimum, a reference input, each metric boundary, and the input cap; values below, at, and above every threshold (sets, reps, minutes, metric, exercise count, submission key, date); rounding, including exact halves; missing, invalid, negative, and unsupported input; scoring versions; deterministic repeated results. |
+| `server/tests/fixtures/scoring-v1-expected.ts`     | Independently generated literal expected values (integer arithmetic, no server code).                                                                                                                                                                                                                                                                                                      |
+| `server/tests/scoring.test.ts`, `leveling.test.ts` | Original SCRUM-75 examples and the XP level curve.                                                                                                                                                                                                                                                                                                                                         |
+| `server/tests/scoring-postgres.test.ts`            | Stored awards, sequential and concurrent retries of one key, award-insert rollback, fixture totals, edits.                                                                                                                                                                                                                                                                                 |
+| `server/tests/scoring-integrity-postgres.test.ts`  | Exact stored awards, concurrent different submissions, conflicting duplicates, per-account keys, exercise-insert and edit rollback, stable totals.                                                                                                                                                                                                                                         |
+
+Before opening a pull request that touches scoring, run `npm run test:scoring` (seconds, no
+database), then `npm run check:ci` with `TEST_DATABASE_URL` set (the same checks as CircleCI).
+Any change to a scoring result must be deliberate: a v1 change fails these tests, and a new
+formula belongs in a new scoring version (see [workout scoring](workout-scoring.md)).
+
+**Checking that a defect is caught.** On a throwaway branch, change one scoring result, for
+example `Math.round` to `Math.floor` in `calculateWorkoutPoints`, push it, and confirm the CircleCI
+`check` job fails with the affected tests in the Tests tab. Restore the code and confirm the next
+run passes. Delete the branch afterwards; never merge it.
 
 ## Backend coverage
 
@@ -96,6 +125,7 @@ Reports are written to `server/test-results/jest/junit.xml`; HTML coverage is at
   password limits, session cookies, origin/header checks, throttling, and error handling.
 - `auth-postgres.test.ts`: persisted accounts and sessions, duplicate registration races,
   transaction rollback, migration integrity, expiry, and logout.
+- Scoring: see [Scoring tests](#scoring-tests-scrum-80).
 - `fitness-postgres.test.ts`: actual SQL-backed health and fitness routes, public profile
   fields, workout dates and types, inclusive goal dates, ranking ties and zero-workout
   profiles, database constraints, and repeatable demo seeding.
@@ -114,6 +144,10 @@ endpoints when implemented.
   branch, and the push trigger in CircleCI project settings.
 - **Missing `TEST_DATABASE_URL`:** the database-required commands deliberately fail rather
   than reporting success with skipped suites. Keep the job-level URL in the CI config.
+- **`Test report check failed`:** a test was skipped (`it.skip`, `describe.skip`) or a
+  PostgreSQL suite ran nothing. Remove the skip; CI must run every test.
+- **`Coverage ... does not meet "./src/scoring/" threshold`:** new scoring code has untested
+  branches. Add tests for them in `scoring-rules.test.ts`.
 - **Database connection or permission error:** check the PostgreSQL service, credentials,
   database name, and schema creation permissions. Readiness retries end after about 30 seconds.
 - **Failed assertion:** open the Tests tab or download the JUnit artifact, then reproduce
