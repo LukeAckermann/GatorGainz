@@ -4,7 +4,7 @@ import type { AccountSummaryResponse, Goal, GoalProgress } from '@gatorgainz/typ
 export const RECENT_WORKOUT_LIMIT = 5;
 
 /** What a store returns for GET /api/me/summary; the route adds the account, level, and progress. */
-export type AccountSummaryData = Pick<AccountSummaryResponse, 'totals' | 'recentWorkouts'> & {
+export type AccountSummaryData = Pick<AccountSummaryResponse, 'totals' | 'recentWorkouts' | 'weeklyActivity'> & {
   goals: Goal[];
 };
 
@@ -53,4 +53,15 @@ export function orderGoals(goals: GoalProgress[]): GoalProgress[] {
       a.targetDate.localeCompare(b.targetDate) ||
       a.id.localeCompare(b.id),
   );
+}
+
+/** Monday through Sunday, using the same UTC calendar as saved workout dates. */
+export function weekDates(now: Date): string[] {
+  const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday);
+    date.setUTCDate(date.getUTCDate() + index);
+    return utcDate(date);
+  });
 }

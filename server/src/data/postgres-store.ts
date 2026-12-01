@@ -15,7 +15,7 @@ import {
   type WorkoutFields,
 } from '../types';
 import type { ScoredExercise, ScoringResult } from '../scoring/score';
-import { RECENT_WORKOUT_LIMIT, type AccountSummaryData } from '../me/summary';
+import { RECENT_WORKOUT_LIMIT, weekDates, type AccountSummaryData } from '../me/summary';
 
 const workoutColumns = `id, user_id AS "userId", name, category,
   duration_minutes AS "durationMinutes", to_char(completed_at, 'YYYY-MM-DD') AS "completedAt"`;
@@ -290,8 +290,19 @@ export function createPostgresStore(pool: Pool): FitnessStore {
           .map(({ total: _t, count: _c, ...award }) => award),
       };
     },
-    async getAccountSummary(userId) {
+    async getAccountSummary(userId, now = new Date()) {
       return inSnapshot<AccountSummaryData>(pool, async (client) => {
+        const dates = weekDates(now);
+        const activity = await client.query<{ date: string; workouts: number; activeMinutes: number }>(
+          `SELECT to_char(completed_at, 'YYYY-MM-DD') AS date,
+                  COUNT(*)::integer AS workouts,
+                  SUM(duration_minutes)::integer AS "activeMinutes"
+           FROM workouts WHERE user_id = $1 AND completed_at BETWEEN $2::date AND $3::date
+           GROUP BY completed_at`,
+          [userId, dates[0], dates[6]],
+        );
+        const weeklyActivity = dates.map((date) => activity.rows.find((day) => day.date === date)
+          ?? { date, workouts: 0, activeMinutes: 0 });
         const totals = await client.query<AccountSummaryData['totals']>(
           `SELECT COUNT(w.id)::integer AS workouts,
                   COALESCE(SUM(w.duration_minutes), 0)::integer AS "activeMinutes",
@@ -319,6 +330,7 @@ export function createPostgresStore(pool: Pool): FitnessStore {
           [userId],
         );
         return {
+          weeklyActivity,
           totals: totals.rows[0],
           recentWorkouts: recent.rows.map((row) => ({
             ...row,

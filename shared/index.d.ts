@@ -214,7 +214,15 @@ export interface GoalProgress {
  * GET /api/me/summary. Everything the dashboard and profile show for the signed-in account,
  * read from one database snapshot. Totals are all time. Zero means "none yet", never "unknown".
  */
+export interface WeeklyActivityDay {
+  date: string;
+  workouts: number;
+  activeMinutes: number;
+}
+
 export interface AccountSummaryResponse {
+  /** Monday–Sunday in UTC; optional for compatibility with older servers. */
+  weeklyActivity?: WeeklyActivityDay[];
   account: AuthUser;
   totals: {
     workouts: number;
