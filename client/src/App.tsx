@@ -371,29 +371,31 @@ function SummaryStatus({ summary }: { summary: AccountSummary }) {
   return null;
 }
 
-function WeeklyChart() {
-  const days = [
-    { day: "M", value: 68, done: true },
-    { day: "T", value: 45, done: true },
-    { day: "W", value: 86, done: true },
-    { day: "T", value: 62, done: true },
-    { day: "F", value: 98, done: true },
-    { day: "S", value: 28, done: false },
-    { day: "S", value: 12, done: false },
-  ];
+function WeeklyChart({ summary }: { summary: AccountSummary }) {
+  const days = summary.data?.weeklyActivity;
+  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const maximum = Math.max(1, ...(days?.map((day) => day.activeMinutes) ?? []));
+  const totalMinutes = days?.reduce((sum, day) => sum + day.activeMinutes, 0);
+  const totalWorkouts = days?.reduce((sum, day) => sum + day.workouts, 0);
   return (
     <Card className="activity-card">
       <div className="card-head">
-        <div><Label>This week <SampleTag /></Label><div className="section-title">Your momentum</div></div>
+        <div><Label>This week · UTC</Label><div className="section-title">Your momentum</div></div>
       </div>
-      <div className="chart" aria-hidden="true">
-        {days.map((item, index) => (
-          <div className="bar-wrap" key={`${item.day}-${index}`}>
-            <div className="bar-track"><div className={`bar ${item.done ? "" : "future"}`} style={{ height: `${item.value}%` }} /></div>
-            <span>{item.day}</span>
-          </div>
-        ))}
-      </div>
+      {days ? <>
+        <p>{days[0].date} – {days[6].date} · {totalMinutes} min · {totalWorkouts} workouts</p>
+        {totalWorkouts === 0 && <p className="empty-message">No saved workouts this week. Log a workout to get started.</p>}
+        <div className="chart" role="list" aria-label="Saved training minutes by day">
+          {days.map((item, index) => (
+            <div className="bar-wrap" key={item.date} role="listitem"
+              aria-label={`${labels[index]} ${item.date}: ${item.activeMinutes} minutes, ${item.workouts} workouts`}
+              title={`${item.activeMinutes} min · ${item.workouts} workouts`}>
+              <div className="bar-track" aria-hidden="true"><div className="bar" style={{ height: `${100 * item.activeMinutes / maximum}%`, minHeight: 0 }} /></div>
+              <span>{labels[index]}</span>
+            </div>
+          ))}
+        </div>
+      </> : <p className="empty-message" role="status">{summary.status === "loading" ? "Loading weekly activity…" : "Weekly activity is unavailable."}</p>}
     </Card>
   );
 }
@@ -497,7 +499,7 @@ function Dashboard({ goLog, summary, user }: { goLog: () => void; summary: Accou
       <div className="dashboard-grid">
         <div className="dashboard-main">
           <GoalsCard goals={data?.goals} goLog={goLog} />
-          <WeeklyChart />
+          <WeeklyChart summary={summary} />
         </div>
         <RecentActivity workouts={data?.recentWorkouts} goLog={goLog} />
       </div>

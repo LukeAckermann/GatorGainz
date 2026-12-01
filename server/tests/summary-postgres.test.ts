@@ -68,6 +68,15 @@ describePostgres('PostgreSQL account summary (dashboard and profile)', () => {
       ]),
     ).toEqual(ACCOUNT_A_EXPECTED.goals);
     expect(body.generatedAt).toBe(fixedNow().toISOString());
+    expect(body.weeklyActivity).toEqual([
+      { date: '2026-11-23', workouts: 0, activeMinutes: 0 },
+      { date: '2026-11-24', workouts: 1, activeMinutes: 45 },
+      { date: '2026-11-25', workouts: 1, activeMinutes: 25 },
+      { date: '2026-11-26', workouts: 1, activeMinutes: 20 },
+      { date: '2026-11-27', workouts: 0, activeMinutes: 0 },
+      { date: '2026-11-28', workouts: 0, activeMinutes: 0 },
+      { date: '2026-11-29', workouts: 0, activeMinutes: 0 },
+    ]);
   });
 
   it('agrees with independent SQL over the stored rows', async () => {
