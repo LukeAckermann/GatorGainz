@@ -1186,9 +1186,12 @@ function Profile({ summary, theme, setTheme, user, onLogout, isLoggingOut, logou
     <div className="page" aria-busy={summary.status === "loading"}>
       <div className="welcome-row">
         <PageTitle subtitle="Your training journey, all in one place.">Account</PageTitle>
-        <Button className="secondary-button" onClick={() => setShowSettings((visible) => !visible)}><Icon name="settings" size={17} /> Settings</Button>
+        <button type="button" className="secondary-button" aria-expanded={showSettings} aria-controls="account-settings-panel"
+          onClick={() => setShowSettings((visible) => !visible)}>
+          <Icon name="settings" size={17} /> Settings
+        </button>
       </div>
-      {showSettings && (
+      <div id="account-settings-panel" hidden={!showSettings}>
         <Card className="settings-panel">
           <div>
             <Label>Appearance</Label>
@@ -1210,7 +1213,9 @@ function Profile({ summary, theme, setTheme, user, onLogout, isLoggingOut, logou
           <Button className="secondary-button logout-button" onClick={onLogout} disabled={isLoggingOut || accountSaving}><Icon name="logout" size={17} /> {isLoggingOut ? "Logging out..." : "Log out of GatorGainz"}</Button>
           {logoutError && <div className="auth-message" role="alert">{logoutError}</div>}
         </Card>
-      )}
+        <AccountSettings user={user} onUpdated={onAccountUpdated} onSessionExpired={onSessionExpired}
+          onSaving={setAccountSaving} locked={isLoggingOut} />
+      </div>
       <SummaryStatus summary={summary} />
       <Card className="profile-hero">
         <div className="profile-avatar">{getInitials(user.fullName)}{progression && <div className="level-badge">{progression.level}</div>}</div>
@@ -1221,8 +1226,6 @@ function Profile({ summary, theme, setTheme, user, onLogout, isLoggingOut, logou
         </div>
         <ProfileLevel progression={progression} unavailable={summary.status === "error"} />
       </Card>
-      <AccountSettings user={user} onUpdated={onAccountUpdated} onSessionExpired={onSessionExpired}
-        onSaving={setAccountSaving} locked={isLoggingOut} />
       <div className="stats-grid profile-stats">
         <StatCard testId="profile-workouts" icon="check" label="Workouts completed" value={formatCount(totals?.workouts)} detail={totals ? `Since ${memberSince}` : "Unavailable"} color="green" />
         <StatCard testId="profile-xp" icon="bolt" label="Total XP" value={formatCount(totals?.points)} detail={totals ? `${totals.scoredWorkouts} scored workout${totals.scoredWorkouts === 1 ? "" : "s"}` : "Unavailable"} color="yellow" />
