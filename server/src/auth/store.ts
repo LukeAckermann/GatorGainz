@@ -1,5 +1,6 @@
 import type { AuthUser, ChangePasswordRequest, UpdateAccountRequest } from '@gatorgainz/types';
 import type { Pool, PoolClient } from 'pg';
+import { insertProfile } from '../community/store';
 import { hashPassword, verifyPassword } from './passwords';
 
 export interface StoredAuthUser extends AuthUser {
@@ -157,6 +158,7 @@ export function createPostgresAuthStore(pool: Pool): AuthStore {
           [account.fullName, account.email, account.passwordHash],
         );
         const user = publicUser(rows[0]);
+        await insertProfile(client, user.id);
         await insertSession(client, user.id, session, previousTokenHash);
         return user;
       });

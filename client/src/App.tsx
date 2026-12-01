@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { AuthUser, ExerciseDefinition as Workout, LevelProgress, PointsResponse } from "@gatorgainz/types";
+import type { AuthUser, ExerciseDefinition as Workout, LeaderboardRange, LevelProgress, PointsResponse } from "@gatorgainz/types";
 import { EXERCISE_CATALOG as workouts } from "@gatorgainz/types/exercise-catalog";
 import { getAuthErrorMessage, getCurrentUser, loginAccount, logoutAccount, registerAccount } from "./auth-api";
 import { AccountSettings } from "./account-settings";
+import { Community, CommunityLoadState, useCommunityResource, type CommunityEntryPoint } from "./community";
+import { captureInviteFromUrl, communityApi, pendingInvite } from "./community-api";
 import { getPoints } from "./points-api";
 import { saveWorkout, WorkoutApiError, type WorkoutSubmission } from "./workout-api";
 import { WorkoutGoals } from "./workout-goals";
@@ -50,24 +52,12 @@ type CompletedSession = {
   loggedAt: Date;
 };
 
-const leaders = [
-  { name: "Maya Chen", handle: "@mayamoves", points: 4280, initials: "MC", tone: "coral" },
-  { name: "Theo Brooks", handle: "@theolifts", points: 3945, initials: "TB", tone: "blue" },
-  { name: "Priya Rao", handle: "@priyaruns", points: 3710, initials: "PR", tone: "purple" },
-  { name: "Jordan Lee", handle: "@jordangetsfit", points: 3480, initials: "JL", tone: "green" },
-  { name: "Sam Rivera", handle: "@samstrong", points: 3205, initials: "SR", tone: "yellow" },
-];
-
 function getInitials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
 }
 
 function getFirstName(name: string) {
   return name.trim().split(/\s+/)[0] || "Gator";
-}
-
-function getHandle(user: UserAccount) {
-  return `@${user.email.split("@")[0].replace(/[^a-z0-9]/gi, "").toLowerCase()}`;
 }
 
 const iconPaths: Record<IconName, ReactNode> = {
@@ -131,7 +121,7 @@ function Logo() {
 }
 
 function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: UserAccount) => void }) {
-  const [mode, setMode] = useState<AuthMode>("login");
+  const [mode, setMode] = useState<AuthMode>(() => pendingInvite() ? "register" : "login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -287,10 +277,9 @@ function formatXp(points: number | null) {
   return points?.toLocaleString() ?? "—";
 }
 
-function TopBar({ title, points }: { title: string; points: number | null }) {
+function TopBar({ title, points, goCommunity }: { title: string; points: number | null; goCommunity: () => void }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState([
-    { id: "friend", title: "New friend request", detail: "Taylor Morgan wants to connect.", action: "Accept" },
     { id: "squad", title: "Squad invitation", detail: "Gainesville Grinders invited you to join.", action: "Join" },
   ]);
   const resolveNotification = (id: string) => setNotifications((current) => current.filter((item) => item.id !== id));
@@ -310,9 +299,17 @@ function TopBar({ title, points }: { title: string; points: number | null }) {
             <div><Label>Updates</Label><div className="section-title">Notifications</div></div>
             <span>{notifications.length} new</span>
           </div>
+          <div className="notification-row">
+            <div className="notification-symbol friend"><Icon name="users" size={17} /></div>
+            <div><strong>Connection requests</strong></div>
+            <Button className="notification-action" label="View connection requests" onClick={() => {
+              setShowNotifications(false);
+              goCommunity();
+            }}>View</Button>
+          </div>
           {notifications.length > 0 ? notifications.map((notification) => (
             <div className="notification-row" key={notification.id}>
-              <div className={`notification-symbol ${notification.id}`}><Icon name={notification.id === "friend" ? "user" : "users"} size={17} /></div>
+              <div className={`notification-symbol ${notification.id}`}><Icon name="users" size={17} /></div>
               <div><strong>{notification.title}</strong><span>{notification.detail}</span></div>
               <Button className="notification-action" onClick={() => resolveNotification(notification.id)}>{notification.action}</Button>
             </div>
@@ -961,113 +958,123 @@ function WorkoutLogger({ userId, onComplete, onSessionExpired }: { userId: strin
   );
 }
 
-function Community({ points, user }: { points: number | null; user: UserAccount }) {
-  const [range, setRange] = useState("Weekly");
-  const [following, setFollowing] = useState<string[]>(["Maya Chen"]);
-  const [showPeople, setShowPeople] = useState(false);
-  const [peopleQuery, setPeopleQuery] = useState("");
-  const [showSquads, setShowSquads] = useState(false);
-  const [selectedSquad, setSelectedSquad] = useState("Weekend Warriors");
-  const squads = [
-    { name: "Weekend Warriors", points: 8620, progress: 74, remaining: 1380 },
-    { name: "Gainesville Grinders", points: 12480, progress: 88, remaining: 520 },
-    { name: "Sunrise Striders", points: 6940, progress: 61, remaining: 2060 },
-  ];
-  const activeSquad = squads.find((squad) => squad.name === selectedSquad) ?? squads[0];
-  const toggleFollow = (name: string) => setFollowing((current) => current.includes(name) ? current.filter((item) => item !== name) : [...current, name]);
-  const visibleLeaders = leaders.filter((leader) =>
-    leader.name.toLowerCase().includes(peopleQuery.toLowerCase()) ||
-    leader.handle.toLowerCase().includes(peopleQuery.toLowerCase()),
-  );
+const communityBoardRanges: [LeaderboardRange, string][] = [
+  ["week", "Weekly"],
+  ["month", "Monthly"],
+  ["all", "All time"],
+];
+const communityAvatarTones = ["coral", "blue", "purple", "green", "yellow"];
+const communityConnectionLabels = {
+  none: "",
+  incoming: "Incoming request",
+  outgoing: "Request sent",
+  connected: "Connected",
+};
+
+const loadMonthlyCommunity = (signal: AbortSignal) => communityApi.leaderboard("global", "month", signal);
+const loadMonthlyConnections = (signal: AbortSignal) => communityApi.leaderboard("connections", "month", signal);
+
+function CommunityBoard({ openCommunity, onSessionExpired }: {
+  openCommunity: (entryPoint: CommunityEntryPoint) => void;
+  onSessionExpired: () => void;
+}) {
+  const [range, setRange] = useState<LeaderboardRange>("week");
+  const loadLeaderboard = useCallback((signal: AbortSignal) => communityApi.leaderboard("global", range, signal), [range]);
+  const monthly = useCommunityResource(loadMonthlyCommunity, onSessionExpired);
+  const selected = useCommunityResource(range === "month" ? null : loadLeaderboard, onSessionExpired);
+  const team = useCommunityResource(loadMonthlyConnections, onSessionExpired);
+  const leaderboard = range === "month" ? monthly : selected;
+  const leaders = leaderboard.value?.entries.filter((entry) => !entry.isYou);
+  const you = leaderboard.value?.you;
+
   return (
-    <div className="page">
+    <div className="page community-board">
       <div className="welcome-row">
-        <PageTitle subtitle="Train together, climb the ranks, and celebrate every win.">Community</PageTitle>
-        <Button className="primary-button" onClick={() => setShowPeople((visible) => !visible)}><Icon name="users" size={18} /> {showPeople ? "Close search" : "Find people"}</Button>
-      </div>
-      {showPeople && (
-        <Card className="people-search-card">
-          <div>
-            <Label>Discover athletes</Label>
-            <div className="section-title">Find your training circle</div>
-          </div>
-          <div className="search-box"><Icon name="search" size={18} /><input autoFocus aria-label="Search people" value={peopleQuery} onChange={(event) => setPeopleQuery(event.target.value)} placeholder="Search by name or username" /></div>
-          <div className="people-results">
-            {visibleLeaders.map((leader) => (
-              <div className="person-chip" key={leader.name}>
-                <div className={`avatar avatar-${leader.tone}`}>{leader.initials}</div>
-                <div className="leader-copy"><strong>{leader.name}</strong><span>{leader.handle}</span></div>
-                <Button className={`follow-button ${following.includes(leader.name) ? "following" : ""}`} onClick={() => toggleFollow(leader.name)}>
-                  {following.includes(leader.name) ? "Following" : "Follow"}
-                </Button>
-              </div>
-            ))}
-            {visibleLeaders.length === 0 && <p className="empty-message">No athletes found. Try another name.</p>}
-          </div>
-        </Card>
-      )}
-      <div className="community-banner">
-        <div><Label>Global movement</Label><div className="community-number">18,492,610</div><span>points earned together this month</span></div>
-        <div className="banner-avatars">
-          {leaders.slice(0, 4).map((leader) => <div key={leader.name} className={`avatar avatar-${leader.tone}`}>{leader.initials}</div>)}
-          <div className="avatar avatar-more">+2k</div>
+        <div>
+          <h1 className="page-title">Community</h1>
+          <p className="page-subtitle">Train together, climb the ranks, and celebrate every win.</p>
+        </div>
+        <div className="community-board-actions">
+          <Button className="secondary-button" onClick={() => openCommunity("connections")}>Manage Community</Button>
+          <Button className="primary-button community-board-find" onClick={() => openCommunity("search")}>
+            <Icon name="users" size={18} /> Find people
+          </Button>
         </div>
       </div>
+      <section className="community-banner" aria-label="Global movement">
+        <div>
+          <Label>Global movement</Label>
+          <CommunityLoadState {...monthly} label="monthly points" />
+          {monthly.value && (
+            <>
+              <div className="community-number">{monthly.value.boardPoints.toLocaleString()}</div>
+              <span>points earned on the global leaderboard in the last 30 days</span>
+            </>
+          )}
+        </div>
+        {monthly.value && (
+          <div className="banner-avatars" aria-hidden="true">
+            {monthly.value.entries.slice(0, 4).map((entry, index) => (
+              <div key={entry.userId} className={"avatar avatar-" + communityAvatarTones[index]}>
+                {getInitials(entry.fullName)}
+              </div>
+            ))}
+            {monthly.value.members > 4 && <div className="avatar avatar-more">+{(monthly.value.members - 4).toLocaleString()}</div>}
+          </div>
+        )}
+      </section>
       <div className="community-grid">
         <Card className="leaderboard-card">
           <div className="card-head leaderboard-head">
-            <div><Label>Leaderboard</Label><div className="section-title">Top movers</div></div>
-            <div className="range-toggle">
-              {["Weekly", "Monthly", "All time"].map((item) => <Button key={item} onClick={() => setRange(item)} className={range === item ? "active" : ""}>{item}</Button>)}
+            <div><Label>Leaderboard</Label><h2 className="section-title">Top movers</h2></div>
+            <div className="range-toggle" role="group" aria-label="Leaderboard range">
+              {communityBoardRanges.map(([value, label]) => (
+                <button key={value} type="button" onClick={() => setRange(value)} aria-pressed={range === value} className={range === value ? "active" : ""}>
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
+          <CommunityLoadState {...leaderboard} label="leaderboard" />
+          {leaders?.length === 0 && <p className="community-note">No other athletes are on this leaderboard yet.</p>}
           <div className="leader-list">
-            {leaders.map((leader, index) => (
-              <div className={`leader-row ${index === 0 ? "winner" : ""}`} key={leader.name}>
-                <div className={`rank rank-${index + 1}`}>{index + 1}</div>
-                <div className={`avatar avatar-${leader.tone}`}>{leader.initials}</div>
-                <div className="leader-copy"><strong>{leader.name}</strong><span>{leader.handle}</span></div>
-                <div className="leader-score"><Icon name="bolt" size={14} /><strong>{leader.points.toLocaleString()}</strong><span>pts</span></div>
-                <Button className={`follow-button ${following.includes(leader.name) ? "following" : ""}`} onClick={() => toggleFollow(leader.name)}>
-                  {following.includes(leader.name) ? "Following" : "Follow"}
-                </Button>
+            {leaders?.map((entry, index) => (
+              <div className={entry.rank === 1 && index === 0 ? "leader-row winner" : "leader-row"} key={entry.userId}>
+                <div className={"rank rank-" + entry.rank}>{entry.rank}</div>
+                <div className={"avatar avatar-" + communityAvatarTones[index % communityAvatarTones.length]} aria-hidden="true">{getInitials(entry.fullName)}</div>
+                <div className="leader-copy"><strong>{entry.fullName}</strong><span>@{entry.handle}</span></div>
+                <div className="leader-score"><Icon name="bolt" size={14} /><strong>{entry.points.toLocaleString()}</strong><span>pts</span></div>
+                {entry.connection !== "none" && <span className="community-board-relationship">{communityConnectionLabels[entry.connection]}</span>}
               </div>
             ))}
           </div>
-          <div className="your-rank">
-            <div className="rank">18</div><div className="avatar avatar-green">{getInitials(user.fullName)}</div>
-            <div className="leader-copy"><strong>You</strong><span>Up 4 places this week</span></div>
-            <div className="leader-score"><Icon name="bolt" size={14} /><strong>{formatXp(points)}</strong><span>pts</span></div>
-          </div>
+          {you && (
+            <div className="your-rank" aria-label="Your rank">
+              <div className="rank">{you.rank}</div>
+              <div className="avatar avatar-green" aria-hidden="true">{getInitials(you.fullName)}</div>
+              <div className="leader-copy"><strong>You</strong><span>@{you.handle}</span></div>
+              <div className="leader-score"><Icon name="bolt" size={14} /><strong>{you.points.toLocaleString()}</strong><span>pts</span></div>
+            </div>
+          )}
         </Card>
         <div className="community-side">
           <Card className="squad-card">
             <div className="card-head">
-              <div><Label>Your squads</Label><div className="section-title">Team progress</div></div>
-              <Button className="icon-button"><Icon name="settings" size={18} /></Button>
+              <div><Label>Your connections</Label><h2 className="section-title">Team progress</h2></div>
             </div>
-            <div className="squad-select">
-              <Button className="squad-select-trigger" onClick={() => setShowSquads((visible) => !visible)}>
-                <span>{activeSquad.name}</span><Icon name="chevron" size={16} />
-              </Button>
-              {showSquads && (
-                <div className="squad-options">
-                  {squads.map((squad) => (
-                    <Button key={squad.name} className={selectedSquad === squad.name ? "active" : ""} onClick={() => { setSelectedSquad(squad.name); setShowSquads(false); }}>
-                      <span>{squad.name}</span>{selectedSquad === squad.name && <Icon name="check" size={15} />}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="squad-score"><strong>{activeSquad.points.toLocaleString()}</strong><span>team points</span></div>
-            <div className="squad-progress"><span style={{ width: `${activeSquad.progress}%` }} /></div>
-            <p>{activeSquad.remaining.toLocaleString()} points until your next team reward.</p>
+            <CommunityLoadState {...team} label="team progress" />
+            {team.value && (
+              <>
+                <div className="squad-score"><strong>{team.value.boardPoints.toLocaleString()}</strong><span>team points</span></div>
+                <p>Points earned by you and your connections in the last 30 days.</p>
+              </>
+            )}
+            <Button className="secondary-button community-board-team-action" onClick={() => openCommunity("connections")}>View connections</Button>
           </Card>
           <Card className="invite-card">
             <div className="invite-icon"><Icon name="users" /></div>
-            <div><strong>Stronger together</strong><p>Invite friends and earn 100 points when they complete their first workout.</p></div>
-            <Button className="secondary-button">Share invite</Button>
+            <div><strong>Stronger together</strong><p>Invite friends to connect with you on GatorGainz.</p></div>
+            <Button className="secondary-button" onClick={() => openCommunity("invite")}>Share invite</Button>
           </Card>
         </div>
       </div>
@@ -1135,7 +1142,7 @@ function Profile({ points, progression, xpError, onRetryXp, completed, theme, se
         <div className="profile-avatar">{getInitials(user.fullName)}{progression && <div className="level-badge">{progression.level}</div>}</div>
         <div className="profile-identity">
           <div className="profile-name">{user.fullName}</div>
-          <span>{getHandle(user)} · GatorGainz athlete</span>
+          <span>GatorGainz athlete</span>
           <p>Building strength, finding balance, and always chasing the next personal best.</p>
         </div>
         <ProfileLevel progression={progression} xpError={xpError} onRetry={onRetryXp} />
@@ -1174,7 +1181,8 @@ function Profile({ points, progression, xpError, onRetryXp, completed, theme, se
 }
 
 function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExpired, onAccountUpdated }: { currentUser: UserAccount; theme: Theme; setTheme: (theme: Theme) => void; onLogout: () => Promise<void>; onSessionExpired: () => void; onAccountUpdated: (user: UserAccount) => void }) {
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTab] = useState<Tab>(() => pendingInvite() ? "community" : "home");
+  const [communityEntryPoint, setCommunityEntryPoint] = useState<CommunityEntryPoint | null>(() => pendingInvite() ? "connections" : null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const completedKey = accountStorageKey(completedSessionsStorageKey, currentUser.id);
@@ -1234,6 +1242,16 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
     setXpRevision((revision) => revision + 1);
   }
 
+  function navigate(nextTab: Tab) {
+    setCommunityEntryPoint(null);
+    setTab(nextTab);
+  }
+
+  function openCommunity(entryPoint: CommunityEntryPoint) {
+    setCommunityEntryPoint(entryPoint);
+    setTab("community");
+  }
+
   function completeSession(session: CompletedSession) {
     setCompletedSessions((current) =>
       session.workoutId && current.some((item) => item.workoutId === session.workoutId)
@@ -1258,12 +1276,14 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
 
   return (
     <>
-      <Sidebar tab={tab} setTab={setTab} user={currentUser} level={progression?.level} />
+      <Sidebar tab={tab} setTab={navigate} user={currentUser} level={progression?.level} />
       <main className="main-area">
-        <TopBar title={titles[tab]} points={points} />
+        <TopBar title={titles[tab]} points={points} goCommunity={() => openCommunity("connections")} />
         {tab === "home" && <Dashboard goLog={() => setTab("log")} points={points} completed={completed} latestSession={completedSessions[0]} user={currentUser} />}
         {tab === "log" && <WorkoutLogger userId={currentUser.id} onComplete={completeSession} onSessionExpired={onSessionExpired} />}
-        {tab === "community" && <Community points={points} user={currentUser} />}
+        {tab === "community" && (communityEntryPoint
+          ? <Community key={communityEntryPoint} entryPoint={communityEntryPoint} onBack={() => setCommunityEntryPoint(null)} onSessionExpired={onSessionExpired} />
+          : <CommunityBoard openCommunity={openCommunity} onSessionExpired={onSessionExpired} />)}
         {tab === "profile" && <Profile points={points} progression={progression} xpError={xpError} onRetryXp={refreshXp} completed={completed} theme={theme} setTheme={setTheme} user={currentUser} onLogout={logout} isLoggingOut={isLoggingOut} logoutError={logoutError} onAccountUpdated={onAccountUpdated} onSessionExpired={onSessionExpired} />}
         {(levelUp !== null || sessionToastPoints !== null) && (
           <div className="session-toast" role="status"><Icon name="bolt" size={17} />
@@ -1303,6 +1323,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    captureInviteFromUrl();
     // Old prototype accounts are not credentials for server accounts.
     try {
       window.localStorage.removeItem("gatorgainz-accounts");
