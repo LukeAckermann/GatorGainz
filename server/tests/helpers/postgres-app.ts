@@ -5,6 +5,7 @@ import request from 'supertest';
 import { createApp } from '../../src/app';
 import type { AuthOptions } from '../../src/auth/routes';
 import { createPostgresAuthStore } from '../../src/auth/store';
+import { createPostgresCommunityStore } from '../../src/community/store';
 import { createPostgresStore } from '../../src/data/postgres-store';
 import { initializeDatabase } from '../../src/database/setup';
 
@@ -19,6 +20,7 @@ export async function createTestDatabase(
     | 'gg_scoring_test'
     | 'gg_preview_test'
     | 'gg_goals_test'
+    | 'gg_community_test'
     | 'gg_account_test'
     | 'gg_summary_test',
 ) {
@@ -48,6 +50,7 @@ export async function createTestDatabase(
       now: options.now,
       secureCookies: options.secureCookies,
       authStore: createPostgresAuthStore(apiPool),
+      communityStore: createPostgresCommunityStore(apiPool),
       authRateLimits: { loginMax: 1000, registerMax: 1000, ...options.authRateLimits },
     });
 
@@ -80,7 +83,7 @@ export function sessionCookie(response: request.Response): string {
 export const testPassword = 'correct horse battery staple';
 
 export async function register(app: App, name: string) {
-  const email = `${name.toLowerCase()}-${randomBytes(4).toString('hex')}@example.test`;
+  const email = `test-${randomBytes(8).toString('hex')}@example.test`;
   const response = await request(app)
     .post('/api/auth/register')
     .set('X-GatorGainz-Request', '1')

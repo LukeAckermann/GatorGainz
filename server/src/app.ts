@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
 import type { FitnessStore } from './types';
 import { createAuthRouter } from './auth/routes';
+import { createCommunityRouter, createInviteRouter } from './community/routes';
 import { createWorkoutRouter } from './workouts/routes';
 import { createMeRouter, type MeRouteOptions } from './me/routes';
 
@@ -27,6 +28,13 @@ export function createApp(store: FitnessStore, options: MeRouteOptions = {}) {
   );
   // Private account data. Kept apart from the public preview endpoints above and below.
   app.use('/api/me', createMeRouter(store, options));
+  const community = {
+    community: options.communityStore,
+    authStore: options.authStore,
+    authOrigin: options.authOrigin,
+  };
+  app.use('/api/community', createCommunityRouter(community));
+  app.use('/api/invites', createInviteRouter(community));
   app.get('/api/goals', async (_request, response) => response.json(await store.getGoals()));
   app.get('/api/rankings', async (_request, response) => response.json(await store.getRankings()));
 

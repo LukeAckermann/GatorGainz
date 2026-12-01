@@ -8,6 +8,8 @@ import type {
 } from '@gatorgainz/types';
 import { createRequestVerifier, requireJson, type AuthOptions } from '../auth/routes';
 import { createRequireUser } from '../auth/require-user';
+import { createMeCommunityRouter } from '../community/routes';
+import type { CommunityStore } from '../community/store';
 import { getLevelProgress } from '../scoring/leveling';
 import { buildUpdate } from '../scoring/service';
 import type { FitnessStore } from '../types';
@@ -19,6 +21,7 @@ import { goalProgress, orderGoals, utcDate } from './summary';
 export interface MeRouteOptions extends AuthOptions {
   /** Clock for date-relative values such as goal status. Defaults to the system clock. */
   now?: () => Date;
+  communityStore?: CommunityStore;
 }
 
 /**
@@ -44,6 +47,7 @@ export function createMeRouter(store: FitnessStore, options: MeRouteOptions = {}
   }
   router.use(createRequireUser(options.authStore));
   router.use('/account', createAccountRouter(options.authStore.account, options));
+  if (options.communityStore) router.use(createMeCommunityRouter(options.communityStore));
   const owner = (locals: Record<string, unknown>) => (locals.user as AuthUser).id;
 
   if (store.personalGoals) {
