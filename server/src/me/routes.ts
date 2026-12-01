@@ -7,6 +7,8 @@ import type {
 } from '@gatorgainz/types';
 import { createRequestVerifier, requireJson, type AuthOptions } from '../auth/routes';
 import { createRequireUser } from '../auth/require-user';
+import { createMeCommunityRouter } from '../community/routes';
+import type { CommunityStore } from '../community/store';
 import { getLevelProgress } from '../scoring/leveling';
 import { buildUpdate } from '../scoring/service';
 import type { FitnessStore } from '../types';
@@ -18,7 +20,10 @@ import { encodeCursor, parseHistoryQuery } from './history-query';
  * Private, session-owned routes under /api/me. None of them accept a user ID: the owner is
  * always the signed-in account. Separate from the public preview routes (/api/workouts, etc.).
  */
-export function createMeRouter(store: FitnessStore, options: AuthOptions = {}) {
+export function createMeRouter(
+  store: FitnessStore,
+  options: AuthOptions & { communityStore?: CommunityStore } = {},
+) {
   const router = Router();
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
@@ -37,6 +42,7 @@ export function createMeRouter(store: FitnessStore, options: AuthOptions = {}) {
   }
   router.use(createRequireUser(options.authStore));
   router.use('/account', createAccountRouter(options.authStore.account, options));
+  if (options.communityStore) router.use(createMeCommunityRouter(options.communityStore));
   const owner = (locals: Record<string, unknown>) => (locals.user as AuthUser).id;
 
   if (store.personalGoals) {
