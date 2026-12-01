@@ -4,7 +4,7 @@ import type { AccountSummaryResponse, Goal, GoalProgress } from '@gatorgainz/typ
 export const RECENT_WORKOUT_LIMIT = 5;
 
 /** What a store returns for GET /api/me/summary; the route adds the account, level, and progress. */
-export type AccountSummaryData = Pick<AccountSummaryResponse, 'totals' | 'recentWorkouts'> & {
+export type AccountSummaryData = Pick<AccountSummaryResponse, 'totals' | 'recentWorkouts' | 'streaks'> & {
   goals: Goal[];
 };
 

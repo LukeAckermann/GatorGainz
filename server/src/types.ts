@@ -90,7 +90,7 @@ export interface FitnessStore {
   /** Sum of the user's persisted awards, with each award. */
   getUserPoints(userId: string): Promise<WorkoutPoints>;
   /** Totals, newest workouts, and goals with counts for one user, from one consistent snapshot. */
-  getAccountSummary(userId: string): Promise<AccountSummaryData>;
+  getAccountSummary(userId: string, now?: Date): Promise<AccountSummaryData>;
   getGoals(): Promise<Goal[]>;
   getRankings(): Promise<Ranking[]>;
 }

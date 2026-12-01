@@ -215,6 +215,8 @@ export interface GoalProgress {
  * read from one database snapshot. Totals are all time. Zero means "none yet", never "unknown".
  */
 export interface AccountSummaryResponse {
+  /** Consecutive UTC workout dates; yesterday keeps a current streak alive until today ends. */
+  streaks?: { current: number; longest: number };
   account: AuthUser;
   totals: {
     workouts: number;

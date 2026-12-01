@@ -61,6 +61,7 @@ export function readSummary(data: unknown): AccountSummaryResponse {
   check(isCount(progression.level) && progression.level >= 1 && isCount(progression.xpIntoLevel));
   check(isCount(progression.xpRequiredForNextLevel) && progression.xpRequiredForNextLevel > 0);
   return {
+    streaks: readStreaks(data.streaks),
     account: readUser(data.account),
     totals: {
       workouts: totals.workouts,
@@ -77,6 +78,13 @@ export function readSummary(data: unknown): AccountSummaryResponse {
     goals: data.goals.map(readGoal),
     generatedAt: data.generatedAt,
   };
+}
+
+function readStreaks(value: unknown): AccountSummaryResponse['streaks'] {
+  if (value === undefined) return undefined;
+  check(isObject(value) && isCount(value.current) && isCount(value.longest));
+  check(value.current <= value.longest);
+  return { current: value.current, longest: value.longest };
 }
 
 /** GET /api/me/summary: the signed-in account's dashboard and profile values. */

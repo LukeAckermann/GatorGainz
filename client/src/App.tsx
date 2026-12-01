@@ -252,7 +252,20 @@ function formatDay(date: string, withYear = false) {
   });
 }
 
-function Sidebar({ tab, setTab, user, level }: { tab: Tab; setTab: (tab: Tab) => void; user: UserAccount; level?: number }) {
+function StreakCard({ summary }: { summary: AccountSummary }) {
+  const streak = summary.data?.streaks;
+  return (
+    <Card className="streak-card">
+      <div className="streak-icon"><Icon name="fire" /></div>
+      <div>
+        <strong data-testid="current-streak">{streak ? `${streak.current}-day streak` : "Workout streak"}</strong>
+        <span data-testid="longest-streak">{streak ? `Best: ${streak.longest} ${streak.longest === 1 ? "day" : "days"} · UTC` : summary.status === "loading" ? "Loading…" : "Unavailable"}</span>
+      </div>
+    </Card>
+  );
+}
+
+function Sidebar({ tab, setTab, user, level, summary }: { tab: Tab; setTab: (tab: Tab) => void; user: UserAccount; level?: number; summary: AccountSummary }) {
   const nav: { id: Tab; label: string; icon: IconName }[] = [
     { id: "home", label: "Overview", icon: "home" },
     { id: "log", label: "Log workout", icon: "plus" },
@@ -274,13 +287,7 @@ function Sidebar({ tab, setTab, user, level }: { tab: Tab; setTab: (tab: Tab) =>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <Card className="streak-card">
-            <div className="streak-icon"><Icon name="fire" /></div>
-            <div>
-              <strong>Streaks</strong>
-              <span>Coming soon</span>
-            </div>
-          </Card>
+          <StreakCard summary={summary} />
           <Button className="mini-profile" onClick={() => setTab("profile")}>
             <div className="avatar avatar-green">{getInitials(user.fullName)}</div>
             <div><strong>{user.fullName}</strong>{level !== undefined && <span>Level {level}</span>}</div>
@@ -488,6 +495,7 @@ function Dashboard({ goLog, summary, user }: { goLog: () => void; summary: Accou
         <Button className="primary-button" onClick={goLog}><Icon name="plus" size={18} /> Log a workout</Button>
       </div>
       <SummaryStatus summary={summary} />
+      <div className="dashboard-streak"><StreakCard summary={summary} /></div>
       <div className="stats-grid">
         <StatCard testId="stat-xp" icon="bolt" label="Total XP" value={formatCount(totals?.points)} detail={totals ? `${totals.scoredWorkouts} scored workout${totals.scoredWorkouts === 1 ? "" : "s"}` : "Unavailable"} color="yellow" />
         <StatCard testId="stat-workouts" icon="check" label="Workouts" value={formatCount(totals?.workouts)} detail={totals ? "All time" : "Unavailable"} color="green" />
@@ -1335,7 +1343,7 @@ function AuthenticatedApp({ currentUser, theme, setTheme, onLogout, onSessionExp
 
   return (
     <>
-      <Sidebar tab={tab} setTab={navigate} user={currentUser} level={level} />
+      <Sidebar tab={tab} setTab={navigate} user={currentUser} level={level} summary={summary} />
       <main className="main-area">
         <TopBar title={titles[tab]} points={points} goCommunity={() => openCommunity("connections")} />
         {tab === "home" && <Dashboard goLog={() => navigate("log")} summary={summary} user={currentUser} />}

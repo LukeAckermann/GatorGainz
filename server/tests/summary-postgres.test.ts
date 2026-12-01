@@ -68,6 +68,7 @@ describePostgres('PostgreSQL account summary (dashboard and profile)', () => {
       ]),
     ).toEqual(ACCOUNT_A_EXPECTED.goals);
     expect(body.generatedAt).toBe(fixedNow().toISOString());
+    expect(body.streaks).toEqual({ current: 0, longest: 3 });
   });
 
   it('agrees with independent SQL over the stored rows', async () => {

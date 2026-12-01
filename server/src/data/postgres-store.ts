@@ -15,7 +15,8 @@ import {
   type WorkoutFields,
 } from '../types';
 import type { ScoredExercise, ScoringResult } from '../scoring/score';
-import { RECENT_WORKOUT_LIMIT, type AccountSummaryData } from '../me/summary';
+import { RECENT_WORKOUT_LIMIT, utcDate, type AccountSummaryData } from '../me/summary';
+import { streaks } from '../community/stats';
 
 const workoutColumns = `id, user_id AS "userId", name, category,
   duration_minutes AS "durationMinutes", to_char(completed_at, 'YYYY-MM-DD') AS "completedAt"`;
@@ -290,8 +291,15 @@ export function createPostgresStore(pool: Pool): FitnessStore {
           .map(({ total: _t, count: _c, ...award }) => award),
       };
     },
-    async getAccountSummary(userId) {
+    async getAccountSummary(userId, now = new Date()) {
       return inSnapshot<AccountSummaryData>(pool, async (client) => {
+        const today = utcDate(now);
+        const dates = await client.query<{ date: string }>(
+          `SELECT DISTINCT to_char(completed_at, 'YYYY-MM-DD') AS date
+           FROM workouts WHERE user_id = $1 AND completed_at <= $2::date`,
+          [userId, today],
+        );
+        const workoutStreaks = streaks(dates.rows.map((row) => row.date), today);
         const totals = await client.query<AccountSummaryData['totals']>(
           `SELECT COUNT(w.id)::integer AS workouts,
                   COALESCE(SUM(w.duration_minutes), 0)::integer AS "activeMinutes",
@@ -319,6 +327,7 @@ export function createPostgresStore(pool: Pool): FitnessStore {
           [userId],
         );
         return {
+          streaks: workoutStreaks,
           totals: totals.rows[0],
           recentWorkouts: recent.rows.map((row) => ({
             ...row,

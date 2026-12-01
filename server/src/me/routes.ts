@@ -109,10 +109,11 @@ export function createMeRouter(store: FitnessStore, options: MeRouteOptions = {}
   router.get('/summary', async (_request, response) => {
     const user = response.locals.user as AuthUser;
     const now = (options.now ?? (() => new Date()))();
-    const data = await store.getAccountSummary(user.id);
+    const data = await store.getAccountSummary(user.id, now);
     const today = utcDate(now);
     response.json({
       account: user,
+      streaks: data.streaks,
       totals: data.totals,
       progression: getLevelProgress(data.totals.points),
       recentWorkouts: data.recentWorkouts,
