@@ -210,11 +210,19 @@ export interface GoalProgress {
   status: 'upcoming' | 'active' | 'completed' | 'expired';
 }
 
+export interface WeeklyActivityDay {
+  date: string;
+  workouts: number;
+  activeMinutes: number;
+}
+
 /**
  * GET /api/me/summary. Everything the dashboard and profile show for the signed-in account,
  * read from one database snapshot. Totals are all time. Zero means "none yet", never "unknown".
  */
 export interface AccountSummaryResponse {
+  /** Monday–Sunday in UTC; optional for compatibility with older servers. */
+  weeklyActivity?: WeeklyActivityDay[];
   /** Consecutive UTC workout dates; yesterday keeps a current streak alive until today ends. */
   streaks?: { current: number; longest: number };
   account: AuthUser;

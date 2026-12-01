@@ -13,6 +13,21 @@ describe('streak response validation', () => {
     expect(readSummary({ ...summary, streaks: { current: 0, longest: 0 } }).streaks).toEqual({ current: 0, longest: 0 });
   });
 
+  test('reads weekly activity and streaks from the same response', () => {
+    const weeklyActivity = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03',
+      '2026-12-04', '2026-12-05', '2026-12-06'].map((date, index) => ({
+      date,
+      workouts: index < 2 ? 1 : 0,
+      activeMinutes: index < 2 ? 30 : 0,
+    }));
+    const streaks = { current: 2, longest: 3 };
+
+    expect(readSummary({ ...summary, weeklyActivity, streaks })).toMatchObject({
+      weeklyActivity,
+      streaks,
+    });
+  });
+
   test.each([
     null,
     { current: -1, longest: 2 },

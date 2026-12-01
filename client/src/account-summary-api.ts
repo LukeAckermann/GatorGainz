@@ -61,6 +61,7 @@ export function readSummary(data: unknown): AccountSummaryResponse {
   check(isCount(progression.level) && progression.level >= 1 && isCount(progression.xpIntoLevel));
   check(isCount(progression.xpRequiredForNextLevel) && progression.xpRequiredForNextLevel > 0);
   return {
+    weeklyActivity: readWeeklyActivity(data.weeklyActivity),
     streaks: readStreaks(data.streaks),
     account: readUser(data.account),
     totals: {
@@ -114,4 +115,18 @@ export async function getAccountSummary(signal: AbortSignal): Promise<AccountSum
   } catch {
     throw new SummaryApiError(0, 'We received an unexpected response. Please try again.');
   }
+}
+
+function readWeeklyActivity(value: unknown): AccountSummaryResponse['weeklyActivity'] {
+  if (value === undefined) return undefined;
+  check(Array.isArray(value) && value.length === 7);
+  return value.map((day, index) => {
+    check(isObject(day) && isText(day.date) && /^\d{4}-\d{2}-\d{2}$/.test(day.date));
+    check(isCount(day.workouts) && isCount(day.activeMinutes));
+    const date = new Date(day.date + 'T00:00:00Z');
+    check(Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day.date);
+    check(date.getUTCDay() === (index + 1) % 7);
+    if (index > 0) check(date.getTime() - new Date(value[index - 1].date + 'T00:00:00Z').getTime() === 86400000);
+    return { date: day.date, workouts: day.workouts, activeMinutes: day.activeMinutes };
+  });
 }

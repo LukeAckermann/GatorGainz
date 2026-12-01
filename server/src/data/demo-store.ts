@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Workout, WorkoutAward } from '@gatorgainz/types';
-import { compareHistoryDescending } from '../me/history-query';
-import { RECENT_WORKOUT_LIMIT, utcDate } from '../me/summary';
 import { streaks } from '../community/stats';
+import { compareHistoryDescending } from '../me/history-query';
+import { RECENT_WORKOUT_LIMIT, utcDate, weekDates } from '../me/summary';
 import type { ScoredExercise, ScoringResult } from '../scoring/score';
 import { SubmissionKeyConflictError, type FitnessStore, type SubmittedWorkout } from '../types';
 import { demoGoals, demoUsers, demoWorkouts as initialWorkouts } from './demo';
@@ -160,6 +160,10 @@ export function createDemoStore(): FitnessStore {
         }))
         .sort((a, b) => a.targetDate.localeCompare(b.targetDate) || a.id.localeCompare(b.id));
       return {
+        weeklyActivity: weekDates(now).map((date) => {
+          const matching = mine.filter((workout) => workout.completedAt === date);
+          return { date, workouts: matching.length, activeMinutes: matching.reduce((sum, workout) => sum + workout.durationMinutes, 0) };
+        }),
         streaks: streaks(mine.map((workout) => workout.completedAt), utcDate(now)),
         totals: {
           workouts: mine.length,
